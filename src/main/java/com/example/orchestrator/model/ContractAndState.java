@@ -28,7 +28,6 @@ public class ContractAndState {
     }
 
     public record RequirementContract(
-            @NotBlank String runId,
             @NotNull Scenario scenario,
             @NotBlank String targetService,
             @NotBlank String repoPath,
@@ -84,5 +83,6 @@ public class ContractAndState {
         public Double mttrSeconds;
         public long endToEndLatencyMs = 0;
         public Map<String, Object> finalSummary = new LinkedHashMap<>();
+        public List<String> validationWarnings = new ArrayList<>();
     }
 }

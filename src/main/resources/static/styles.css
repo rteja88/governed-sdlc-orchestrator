@@ -181,7 +181,7 @@ h1 span {
 
 .agent-workspace {
     display: grid;
-    grid-template-columns: minmax(17rem, 0.75fr) minmax(0, 1.25fr);
+    grid-template-columns: minmax(20rem, 0.9fr) minmax(0, 1.1fr);
     gap: 1.25rem;
     align-items: start;
 }
@@ -279,6 +279,173 @@ textarea {
 textarea:focus {
     border-color: var(--green);
     box-shadow: 0 0 0 3px rgba(23, 111, 76, 0.12);
+}
+
+.chat-transcript {
+    display: flex;
+    min-height: 18rem;
+    max-height: 32rem;
+    flex-direction: column;
+    gap: 0.75rem;
+    overflow-y: auto;
+    margin-bottom: 1rem;
+    padding: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.8rem;
+    background: #fbfcfa;
+}
+
+.chat-message {
+    max-width: 94%;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.8rem 0.8rem 0.8rem 0.2rem;
+    background: #fff;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.chat-user {
+    align-self: flex-end;
+    border-color: #cfe0d4;
+    border-radius: 0.8rem 0.8rem 0.2rem 0.8rem;
+    background: var(--green-soft);
+}
+
+.chat-message-text {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.chat-link {
+    display: inline-block;
+    margin-top: 0.45rem;
+    color: var(--green-dark);
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.agent-chat-form textarea {
+    min-height: 5rem;
+}
+
+.chat-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.65rem;
+}
+
+.file-picker {
+    min-height: 2.6rem;
+    margin: 0;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.file-picker:focus-within {
+    outline: 3px solid rgba(23, 111, 76, 0.35);
+    outline-offset: 3px;
+}
+
+.chat-controls input[type="file"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    clip-path: inset(50%);
+}
+
+.chat-controls input[type="file"]:focus-visible + .selected-file {
+    outline: 3px solid rgba(23, 111, 76, 0.35);
+}
+
+.selected-file {
+    min-width: 0;
+    flex: 1;
+    color: var(--muted);
+    font-size: 0.72rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-send {
+    width: auto;
+    min-width: 5rem;
+    margin: 0;
+}
+
+.dag-hint {
+    margin: -0.3rem 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.dag-scroll {
+    overflow-x: auto;
+    padding: 0.5rem 0.25rem 0.75rem;
+}
+
+.dag-graph {
+    display: block;
+    width: auto;
+    min-width: 760px;
+    height: auto;
+}
+
+.dag-edge {
+    fill: none;
+    stroke: #a9b8ad;
+    stroke-width: 2;
+}
+
+.dag-arrowhead {
+    fill: #82978a;
+}
+
+.dag-node rect {
+    fill: #fbfcfa;
+    stroke: #d7e0d9;
+    stroke-width: 1.5;
+}
+
+.dag-node.dag-running rect {
+    fill: #fffaf0;
+    stroke: #e5a56a;
+}
+
+.dag-node.dag-passed rect {
+    fill: #f1f8f3;
+    stroke: #a9d0b4;
+}
+
+.dag-node.dag-failed rect,
+.dag-node.dag-rolled-back rect {
+    fill: #fff5f4;
+    stroke: #e3b2ac;
+}
+
+.dag-node-id {
+    fill: var(--green-dark);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.dag-node-stage {
+    fill: var(--ink);
+    font-size: 11px;
+}
+
+.dag-node-state {
+    fill: var(--muted);
+    font-size: 10px;
+    font-weight: 750;
+    text-transform: uppercase;
 }
 
 .form-row {
@@ -820,6 +987,15 @@ a:focus-visible {
 
     .run-contract {
         grid-template-columns: 1fr;
+    }
+
+    .chat-controls {
+        flex-wrap: wrap;
+    }
+
+    .selected-file {
+        order: 3;
+        flex-basis: 100%;
     }
 
     .task-item {

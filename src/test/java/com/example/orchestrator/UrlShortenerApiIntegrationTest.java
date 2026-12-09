@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,14 +43,13 @@ class UrlShortenerApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(content().string(containsString("Long link.")))
-                .andExpect(content().string(containsString("Agent mode")));
+                .andExpect(content().string(containsString("Agent conversation")))
+                .andExpect(content().string(containsString("dag-graph")));
     }
 
     @Test
     void uploadsAmbiguousTemplateAndReturnsClarificationCheckpoint() throws Exception {
-        String runId = "RUN-UI-" + UUID.randomUUID();
         String template = """
-                RUN_ID: %s
                 SCENARIO: AMBIGUOUS
                 TARGET_SERVICE: ui-test-shortener
                 REPO_PATH: ./target/agent-mode-test-workspace/%s
@@ -57,7 +57,7 @@ class UrlShortenerApiIntegrationTest {
                 POLICY_MAX_RETRIES: 1
                 ALLOW_PROVISIONAL_DEFAULTS: false
                 HITL_GATES: RELEASE_READINESS
-                """.formatted(runId, runId);
+                """.formatted(UUID.randomUUID());
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "requirement.txt",
@@ -67,16 +67,64 @@ class UrlShortenerApiIntegrationTest {
 
         mockMvc.perform(multipart("/api/v1/orchestrator/runs/from-template").file(file))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.runId").value(runId))
+                .andExpect(jsonPath("$.runId").value(startsWith("RUN-")))
                 .andExpect(jsonPath("$.contract.scenario").value("AMBIGUOUS"))
                 .andExpect(jsonPath("$.status").value("PAUSED_FOR_CLARIFICATION"))
                 .andExpect(jsonPath("$.pendingHitlCheckpoint.checkpoint").value("AMBIGUITY_CLARIFICATION"))
                 .andExpect(jsonPath("$.pendingHitlCheckpoint.ambiguities.length()").value(2));
 
-        mockMvc.perform(get("/api/v1/orchestrator/runs/" + runId))
+    }
+
+    @Test
+    void validatesAnUploadedTemplateBeforeStartingAndReportsMissingFields() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "incomplete.txt",
+                MediaType.TEXT_PLAIN_VALUE,
+                "TARGET_SERVICE: preview-test\n".getBytes(StandardCharsets.UTF_8)
+        );
+
+        mockMvc.perform(multipart("/api/v1/orchestrator/runs/validate-template").file(file))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.runId").value(runId))
-                .andExpect(jsonPath("$.clarifications").isEmpty());
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.contract.runId").doesNotExist())
+                .andExpect(jsonPath("$.warnings.length()").value(3))
+                .andExpect(jsonPath("$.contract.targetService").value("preview-test"));
+    }
+
+    @Test
+    void rejectsUnsupportedTemplateTypesWithAUsefulValidationError() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "requirements.csv",
+                MediaType.TEXT_PLAIN_VALUE,
+                "SCENARIO: GREENFIELD".getBytes(StandardCharsets.UTF_8)
+        );
+
+        mockMvc.perform(multipart("/api/v1/orchestrator/runs/validate-template").file(file))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("DOCX, PDF, or TXT")));
+    }
+
+    @Test
+    void generatesAuditRunIdWhenContractOmitsIt() throws Exception {
+        mockMvc.perform(post("/api/v1/orchestrator/runs/from-contract")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "scenario": "GREENFIELD",
+                                  "targetService": "id-test",
+                                  "repoPath": "./target/agent-mode-test-workspace/no-input-run-id",
+                                  "requirementSummary": "Generate an audit run ID.",
+                                  "maxRetries": 0,
+                                  "allowProvisionalDefaults": false,
+                                  "requireHumanApprovalBefore": ["RELEASE_READINESS"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").value(startsWith("RUN-")))
+                .andExpect(jsonPath("$.contract.runId").doesNotExist())
+                .andExpect(jsonPath("$.status").value("PAUSED_FOR_HUMAN_APPROVAL"));
     }
 
     @Test

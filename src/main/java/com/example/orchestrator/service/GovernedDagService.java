@@ -46,9 +46,15 @@ public class GovernedDagService {
     }
 
     public RunState startRun(RequirementContract contract) {
+        return startRun(contract, List.of());
+    }
+
+    public RunState startRun(RequirementContract contract, List<String> validationWarnings) {
+        String runId = "RUN-" + UUID.randomUUID().toString().substring(0, 8);
         RunState state = new RunState();
-        state.runId = contract.runId();
+        state.runId = runId;
         state.contract = contract;
+        state.validationWarnings = new ArrayList<>(validationWarnings);
         state.taskGraph = defaultDag();
         runs.put(state.runId, state);
         return executeDag(state);
@@ -69,7 +75,6 @@ public class GovernedDagService {
         }
         if ("AMBIGUITY_CLARIFICATION".equalsIgnoreCase(checkpoint)) {
             state.contract = new RequirementContract(
-                    state.contract.runId(),
                     state.contract.scenario(),
                     state.contract.targetService(),
                     state.contract.repoPath(),

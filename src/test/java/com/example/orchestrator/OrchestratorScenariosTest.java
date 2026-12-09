@@ -41,7 +41,7 @@ class OrchestratorScenariosTest {
             RunState paused = dag.startRun(contract);
             assertEquals(RunStatus.PAUSED_FOR_HUMAN_APPROVAL, paused.status);
 
-            RunState completed = dag.approveAndResume(contract.runId(), "RELEASE_READINESS", Map.of());
+            RunState completed = dag.approveAndResume(paused.runId, "RELEASE_READINESS", Map.of());
             assertEquals(RunStatus.COMPLETED, completed.status);
         }
     }
@@ -56,7 +56,7 @@ class OrchestratorScenariosTest {
             RunState paused = dag.startRun(contract);
             assertEquals(RunStatus.PAUSED_FOR_HUMAN_APPROVAL, paused.status);
 
-            RunState completed = dag.approveAndResume(contract.runId(), "RELEASE_READINESS", Map.of());
+            RunState completed = dag.approveAndResume(paused.runId, "RELEASE_READINESS", Map.of());
             assertEquals(RunStatus.COMPLETED, completed.status);
             assertTrue(completed.retries >= 1);
             assertTrue(completed.replanCount >= 1);
@@ -76,13 +76,13 @@ class OrchestratorScenariosTest {
             assertFalse(paused.ambiguities.isEmpty());
 
             RunState releasePaused = dag.approveAndResume(
-                    contract.runId(),
+                    paused.runId,
                     "AMBIGUITY_CLARIFICATION",
                     Map.of("AMB-1", "Aggregate clickCount and lastAccessedAt")
             );
             assertEquals(RunStatus.PAUSED_FOR_HUMAN_APPROVAL, releasePaused.status);
 
-            RunState completed = dag.approveAndResume(contract.runId(), "RELEASE_READINESS", Map.of());
+            RunState completed = dag.approveAndResume(paused.runId, "RELEASE_READINESS", Map.of());
             assertEquals(RunStatus.COMPLETED, completed.status);
         }
     }

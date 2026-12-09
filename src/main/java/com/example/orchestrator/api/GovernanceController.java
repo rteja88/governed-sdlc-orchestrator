@@ -7,10 +7,13 @@ import com.example.orchestrator.service.GovernedDagService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -25,10 +28,48 @@ public class GovernanceController {
         this.dagService = dagService;
     }
 
+    public record TemplateValidationResponse(
+            boolean valid,
+            List<String> warnings,
+            RequirementContract contract
+    ) {}
+
+    public record ApiError(String message) {}
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiError> handleResponseStatusException(ResponseStatusException exception) {
+        return ResponseEntity.status(exception.getStatusCode())
+                .body(new ApiError(exception.getReason() == null ? "Request could not be completed." : exception.getReason()));
+    }
+
+    @PostMapping(value = "/runs/validate-template", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<TemplateValidationResponse> validateTemplate(@RequestParam("file") MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The uploaded file is empty.");
+        }
+        try {
+            TemplateContractParser.ParseResult result = parser.parseWithValidation(file.getInputStream(), file.getOriginalFilename());
+            return ResponseEntity.ok(new TemplateValidationResponse(true, result.warnings(), result.contract()));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The uploaded document could not be read.", ex);
+        }
+    }
+
     @PostMapping(value = "/runs/from-template", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<RunState> startFromTemplate(@RequestParam("file") MultipartFile file) throws IOException {
-        RequirementContract contract = parser.parse(file.getInputStream(), file.getOriginalFilename());
-        return ResponseEntity.ok(dagService.startRun(contract));
+    public ResponseEntity<RunState> startFromTemplate(@RequestParam("file") MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The uploaded file is empty.");
+        }
+        try {
+            TemplateContractParser.ParseResult result = parser.parseWithValidation(file.getInputStream(), file.getOriginalFilename());
+            return ResponseEntity.ok(dagService.startRun(result.contract(), result.warnings()));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The uploaded document could not be read.", ex);
+        }
     }
 
     @PostMapping("/runs/from-contract")

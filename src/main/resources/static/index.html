@@ -139,40 +139,42 @@
         <section class="intro" aria-labelledby="agent-title">
             <p class="eyebrow">GOVERNED SDLC</p>
             <h1 id="agent-title">Agent mode.<br><span>From spec to release.</span></h1>
-            <p class="intro-copy">Upload a requirement template to run it through the governed workflow, review its progress, and respond at human checkpoints.</p>
+            <p class="intro-copy">Chat with the deterministic agent to review requirements, run the governed workflow, and create or inspect short links.</p>
         </section>
 
         <div class="agent-workspace">
-            <section class="card agent-upload-card" aria-labelledby="template-title">
+            <section class="card agent-chat-card" aria-labelledby="agent-chat-title">
                 <div class="section-heading">
                     <div>
-                        <p class="eyebrow">REQUIREMENT INTAKE</p>
-                        <h2 id="template-title">Upload a template</h2>
+                        <p class="eyebrow">DETERMINISTIC ASSISTANT</p>
+                        <h2 id="agent-chat-title">Agent conversation</h2>
                     </div>
                     <span class="step-number" aria-hidden="true">01</span>
                 </div>
 
-                <p class="card-copy">Choose a DOCX, PDF, or TXT file. The parsed contract starts the agent run.</p>
-                <form id="template-form">
-                    <label for="template-file">Requirement template</label>
-                    <input id="template-file" name="file" type="file"
-                           accept=".docx,.pdf,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-                           required>
-                    <p class="field-hint">No API key is needed for deterministic offline generation.</p>
-                    <details class="schema-details">
-                        <summary>Recognized contract fields</summary>
-                        <p>One <code>FIELD: value</code> per line, or key/value table rows in DOCX:</p>
-                        <ul>
-                            <li><code>RUN_ID</code>, <code>SCENARIO</code> (GREENFIELD, BROWNFIELD, AMBIGUOUS)</li>
-                            <li><code>TARGET_SERVICE</code>, <code>REPO_PATH</code>, <code>REQUIREMENT_SUMMARY</code></li>
-                            <li><code>POLICY_MAX_RETRIES</code>, <code>ALLOW_PROVISIONAL_DEFAULTS</code>, <code>HITL_GATES</code></li>
-                        </ul>
-                        <p>Missing fields use parser defaults. Included sample templates are ready to upload.</p>
-                    </details>
-                    <button class="button button-primary" id="run-template-button" type="submit">
-                        <span>Upload and run</span><span aria-hidden="true">&rarr;</span>
-                    </button>
+                <p class="card-copy">Ask to shorten a URL, check link stats, or attach a DOCX/PDF/TXT requirement template for review before it runs.</p>
+                <section class="chat-transcript" id="chat-transcript" aria-label="Conversation" aria-live="polite"></section>
+                <form id="agent-chat-form" class="agent-chat-form">
+                    <label for="chat-message">Message the agent</label>
+                    <textarea id="chat-message" placeholder='Try "shorten https://example.com" or ask a question...' rows="3"></textarea>
+                    <div class="chat-controls">
+                        <label class="button button-secondary file-picker" for="template-file">Attach requirement</label>
+                        <input id="template-file" name="file" type="file"
+                               accept=".docx,.pdf,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
+                        <span class="selected-file" id="selected-file">No file attached</span>
+                        <button class="button button-primary chat-send" id="chat-send-button" type="submit">Send</button>
+                    </div>
                 </form>
+                <p class="field-hint">The agent validates the file and shows parsed fields and warnings before starting a run. Run IDs are generated for auditability.</p>
+                <details class="schema-details">
+                    <summary>Supported template fields</summary>
+                    <p>Use one <code>FIELD: value</code> per line, or key/value table rows in DOCX:</p>
+                    <ul>
+                        <li><code>SCENARIO</code> (GREENFIELD, BROWNFIELD, AMBIGUOUS)</li>
+                        <li><code>TARGET_SERVICE</code>, <code>REPO_PATH</code>, <code>REQUIREMENT_SUMMARY</code></li>
+                        <li><code>POLICY_MAX_RETRIES</code>, <code>ALLOW_PROVISIONAL_DEFAULTS</code>, <code>HITL_GATES</code></li>
+                    </ul>
+                </details>
                 <p class="message" id="agent-message" role="status" aria-live="polite" hidden></p>
             </section>
 
@@ -196,12 +198,16 @@
                     <div><dt>Scenario</dt><dd id="run-scenario"></dd></div>
                     <div><dt>Target</dt><dd id="run-target"></dd></div>
                     <div><dt>Workspace</dt><dd id="run-workspace"></dd></div>
+                    <div><dt>Requirement</dt><dd id="run-requirement"></dd></div>
                     <div><dt>Retries / replans / rollbacks</dt><dd id="run-recovery"></dd></div>
                 </dl>
 
                 <div class="task-progress">
-                    <h3>Workflow tasks</h3>
-                    <ol class="task-list" id="task-list"></ol>
+                    <h3>Workflow DAG</h3>
+                    <p class="dag-hint">Arrows show prerequisites; tasks in the same column can run in parallel.</p>
+                    <div class="dag-scroll">
+                        <svg id="dag-graph" class="dag-graph" role="img" aria-label="Workflow task dependency graph"></svg>
+                    </div>
                 </div>
 
                 <section class="checkpoint-area" id="checkpoint-area" aria-live="polite" hidden>
