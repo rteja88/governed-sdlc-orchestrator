@@ -1,0 +1,18 @@
+services:
+  orchestrator:
+    build: .
+    container_name: governed-sdlc-orchestrator
+    ports:
+      - "8080:8080"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-demo-mode-fallback}
+      - RUN_REAL_MAVEN_TESTS=true
+    volumes:
+      - ./workspace:/app/workspace
+      - ./runs:/app/runs
+      - ./.snapshots:/app/.snapshots
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

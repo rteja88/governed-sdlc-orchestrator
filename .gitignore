@@ -1,0 +1,17 @@
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+desktop.ini
+*.log
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Generated application data
+workspace/
+runs/
+.snapshots/
