@@ -2,12 +2,25 @@ server:
   port: 8080
 
 spring:
+  config:
+    import: optional:file:.env[.properties]
   application:
     name: governed-sdlc-orchestrator
   servlet:
     multipart:
       max-file-size: 10MB
       max-request-size: 11MB
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:file:./workspace/data/orchestrator;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:org.h2.Driver}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  flyway:
+    enabled: false
   ai:
     openai:
       api-key: ${OPENAI_API_KEY:demo-mode-fallback}
@@ -15,10 +28,23 @@ spring:
         options:
           model: gpt-4o-mini
           temperature: 0.2
-
 orchestrator:
   workspace-path: ./workspace/url-shortener
+  workspace-root: .
+  generated-projects-root: ./workspace/generated
+  artifacts-root: ./workspace/artifacts
   snapshot-root: ./.snapshots
   runs-dir: ./runs
   default-max-retries: 2
   run-real-maven-tests: ${RUN_REAL_MAVEN_TESTS:true}
+  security:
+    users:
+      - username: ${ORCHESTRATOR_VIEWER_USERNAME:}
+        password: ${ORCHESTRATOR_VIEWER_PASSWORD:}
+        roles: [RUN_VIEWER]
+      - username: ${ORCHESTRATOR_OPERATOR_USERNAME:}
+        password: ${ORCHESTRATOR_OPERATOR_PASSWORD:}
+        roles: [RUN_OPERATOR]
+      - username: ${ORCHESTRATOR_APPROVER_USERNAME:}
+        password: ${ORCHESTRATOR_APPROVER_PASSWORD:}
+        roles: [APPROVER]

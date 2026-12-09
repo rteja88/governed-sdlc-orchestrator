@@ -7,10 +7,21 @@ const statsButton = document.querySelector("#stats-button");
 const statsMessage = document.querySelector("#stats-message");
 const statsResult = document.querySelector("#stats-result");
 const statsCodeInput = document.querySelector("#stats-code");
+const authForm = document.querySelector("#auth-form");
+const authStatus = document.querySelector("#auth-status");
+const authUsernameInput = document.querySelector("#auth-username");
+const authPasswordInput = document.querySelector("#auth-password");
+const signOutButton = document.querySelector("#sign-out-button");
+let basicAuthorization = "";
+let authenticatedUsername = "";
 let createdCode = "";
 
 async function requestJson(url, options) {
-    const response = await fetch(url, options);
+    const requestOptions = { ...options, headers: new Headers(options && options.headers ? options.headers : {}) };
+    if (basicAuthorization) {
+        requestOptions.headers.set("Authorization", basicAuthorization);
+    }
+    const response = await fetch(url, requestOptions);
     const text = await response.text();
     let data = {};
     if (text) {
@@ -21,11 +32,46 @@ async function requestJson(url, options) {
         }
     }
     if (!response.ok) {
+        if (response.status === 401) {
+            basicAuthorization = "";
+            authenticatedUsername = "";
+            updateAuthStatus();
+        }
         const message = data.detail || data.message || data.error || `Request failed (${response.status})`;
         throw new Error(message);
     }
     return data;
 }
+
+function updateAuthStatus() {
+    const signedIn = Boolean(basicAuthorization);
+    authStatus.textContent = signedIn ? `Signed in: ${authenticatedUsername}` : "Sign in";
+    authForm.querySelector('button[type="submit"]').hidden = signedIn;
+    signOutButton.hidden = !signedIn;
+    authUsernameInput.disabled = signedIn;
+    authPasswordInput.disabled = signedIn;
+    if (signedIn) {
+        authPasswordInput.value = "";
+    }
+}
+
+authForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    authenticatedUsername = authUsernameInput.value.trim();
+    basicAuthorization = `Basic ${btoa(`${authenticatedUsername}:${authPasswordInput.value}`)}`;
+    updateAuthStatus();
+    authForm.closest("details").open = false;
+});
+
+signOutButton.addEventListener("click", () => {
+    basicAuthorization = "";
+    authenticatedUsername = "";
+    authUsernameInput.disabled = false;
+    authPasswordInput.disabled = false;
+    authPasswordInput.value = "";
+    authUsernameInput.value = "";
+    updateAuthStatus();
+});
 
 function showMessage(element, message, isError) {
     element.textContent = message;
@@ -319,6 +365,30 @@ function renderArtifacts(artifacts) {
     }
 }
 
+function renderRunList(elementId, values, emptyMessage) {
+    const list = document.querySelector(`#${elementId}`);
+    list.replaceChildren();
+    const entries = values && values.length ? values : [emptyMessage];
+    for (const value of entries) {
+        list.append(textElement("li", value));
+    }
+}
+
+function renderEngineeringResults(run) {
+    const clarifications = Object.entries(run.clarifications || {})
+        .map(([id, answer]) => `${id}: ${answer}`);
+    const validations = (run.validationResults || []).map((item) =>
+        `${item.result}: ${item.check} - ${item.details}`
+    );
+    renderRunList("run-assumptions", run.assumptions, "No assumptions recorded.");
+    renderRunList("run-clarifications", clarifications, "No clarifications recorded.");
+    renderRunList("run-validations", validations, "Validation has not run yet.");
+    renderRunList("run-risks", run.risks, "No risks recorded.");
+    renderRunList("run-tradeoffs", run.tradeoffs, "No trade-offs recorded.");
+    renderRunList("run-limitations", run.limitations, "No limitations recorded.");
+    renderRunList("run-warnings", run.validationWarnings, "No validation warnings.");
+}
+
 async function submitCheckpoint(checkpoint, clarifications, button) {
     button.disabled = true;
     clearMessage(agentMessage);
@@ -431,6 +501,9 @@ function renderAgentRun(run) {
     document.querySelector("#run-notice").textContent = notice;
     renderTaskGraph(run.taskGraph);
     renderArtifacts(run.artifactsTouched);
+    renderEngineeringResults(run);
+    const downloadButton = document.querySelector("#download-project-button");
+    downloadButton.hidden = status !== "COMPLETED" || !run.projectArchivePath;
     renderCheckpoint(run);
 }
 
@@ -665,6 +738,35 @@ document.querySelector("#refresh-run-button").addEventListener("click", async (e
         appendChatMessage("assistant", `Run ${data.runId} refreshed: ${String(data.status).replace(/_/g, " ").toLowerCase()}.`);
     } catch (error) {
         showMessage(agentMessage, error.message, true);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.querySelector("#download-project-button").addEventListener("click", async (event) => {
+    if (!currentRunId || !basicAuthorization) {
+        showMessage(agentMessage, "Sign in with a run viewer or operator account to download the project.", true);
+        return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        const response = await fetch(
+            `/api/v1/orchestrator/runs/${encodeURIComponent(currentRunId)}/project`,
+            { headers: { Authorization: basicAuthorization } }
+        );
+        if (!response.ok) {
+            const details = await response.text();
+            throw new Error(details || `Download failed (${response.status}).`);
+        }
+        const blobUrl = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = `${currentRunId}.zip`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (error) {
+        showMessage(agentMessage, `Could not download the runnable project: ${error.message}`, true);
     } finally {
         button.disabled = false;
     }

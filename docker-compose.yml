@@ -1,12 +1,41 @@
 services:
+  db:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orchestrator}
+      POSTGRES_USER: ${POSTGRES_USER:-orchestrator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   orchestrator:
     build: .
     container_name: governed-sdlc-orchestrator
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8080:8080"
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY:-demo-mode-fallback}
+      - SPRING_PROFILES_ACTIVE=postgres
       - RUN_REAL_MAVEN_TESTS=true
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/${POSTGRES_DB:-orchestrator}
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-orchestrator}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      - ORCHESTRATOR_VIEWER_USERNAME=${ORCHESTRATOR_VIEWER_USERNAME:?Set ORCHESTRATOR_VIEWER_USERNAME in .env}
+      - ORCHESTRATOR_VIEWER_PASSWORD=${ORCHESTRATOR_VIEWER_PASSWORD:?Set ORCHESTRATOR_VIEWER_PASSWORD in .env}
+      - ORCHESTRATOR_OPERATOR_USERNAME=${ORCHESTRATOR_OPERATOR_USERNAME:?Set ORCHESTRATOR_OPERATOR_USERNAME in .env}
+      - ORCHESTRATOR_OPERATOR_PASSWORD=${ORCHESTRATOR_OPERATOR_PASSWORD:?Set ORCHESTRATOR_OPERATOR_PASSWORD in .env}
+      - ORCHESTRATOR_APPROVER_USERNAME=${ORCHESTRATOR_APPROVER_USERNAME:?Set ORCHESTRATOR_APPROVER_USERNAME in .env}
+      - ORCHESTRATOR_APPROVER_PASSWORD=${ORCHESTRATOR_APPROVER_PASSWORD:?Set ORCHESTRATOR_APPROVER_PASSWORD in .env}
     volumes:
       - ./workspace:/app/workspace
       - ./runs:/app/runs
@@ -16,3 +45,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+volumes:
+  postgres-data:

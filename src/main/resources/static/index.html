@@ -20,6 +20,18 @@
         <button class="mode-tab" id="agent-mode" type="button" role="tab"
                 aria-controls="agent-view" aria-selected="false">Agent mode</button>
     </nav>
+    <details class="auth-menu">
+        <summary id="auth-status">Sign in</summary>
+        <form id="auth-form" class="auth-form">
+            <label for="auth-username">Username</label>
+            <input id="auth-username" name="username" type="text" autocomplete="username" required>
+            <label for="auth-password">Password</label>
+            <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
+            <button class="button button-primary" type="submit">Sign in</button>
+            <button class="text-button" id="sign-out-button" type="button" hidden>Sign out</button>
+            <p class="field-hint">Credentials stay in memory until you sign out or close this page.</p>
+        </form>
+    </details>
     <span class="service-status"><span class="status-dot" aria-hidden="true"></span>Service ready</span>
 </header>
 
@@ -217,7 +229,27 @@
                 </section>
 
                 <details class="run-artifacts">
+                    <summary>Engineering results and validation</summary>
+                    <h3>Assumptions</h3>
+                    <ul id="run-assumptions"></ul>
+                    <h3>Clarifications</h3>
+                    <ul id="run-clarifications"></ul>
+                    <h3>Validation results</h3>
+                    <ul id="run-validations"></ul>
+                    <h3>Risks and trade-offs</h3>
+                    <ul id="run-risks"></ul>
+                    <ul id="run-tradeoffs"></ul>
+                    <h3>Limitations</h3>
+                    <ul id="run-limitations"></ul>
+                    <h3>Validation warnings</h3>
+                    <ul id="run-warnings"></ul>
+                </details>
+
+                <details class="run-artifacts">
                     <summary>Generated artifacts</summary>
+                    <button class="button button-secondary" id="download-project-button" type="button" hidden>
+                        Download runnable project (.zip)
+                    </button>
                     <ul id="artifact-list"></ul>
                 </details>
             </section>

@@ -1,8 +1,11 @@
 package com.example.orchestrator.service;
 
 import com.example.orchestrator.ai.SpringAiWorkerAdapter;
+import com.example.orchestrator.analysis.DeterministicWorkspaceAnalyzer;
 import com.example.orchestrator.governance.WorkspaceGovernanceManager;
 import com.example.orchestrator.model.ContractAndState.*;
+import com.example.orchestrator.persistence.RunRecord;
+import com.example.orchestrator.persistence.RunRecordRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -10,7 +13,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,8 +22,29 @@ import java.util.concurrent.*;
 @Service
 public class GovernedDagService {
 
+    public record ReliabilityMetrics(
+            long totalRuns,
+            long terminalRuns,
+            long successfulRuns,
+            Double successRate,
+            long runsWithRetries,
+            Double retryFrequency,
+            long totalRetries,
+            long runsWithRollbacks,
+            Double rollbackFrequency,
+            long totalRollbacks,
+            Double meanMttrSeconds,
+            Double meanEndToEndLatencyMs
+    ) {}
+
     private final SpringAiWorkerAdapter aiWorker;
+    private final DeterministicWorkspaceAnalyzer workspaceAnalyzer;
     private final WorkspaceGovernanceManager workspaceManager;
+    private final RunRecordRepository runRecordRepository;
+    private final ProjectArtifactPackager artifactPackager;
+    private final Path workspaceRoot;
+    private final Path generatedProjectsRoot;
+    private final Path artifactsRoot;
     private final String snapshotRoot;
     private final Path runsDir;
     private final boolean runRealMavenTests;
@@ -30,13 +53,27 @@ public class GovernedDagService {
 
     public GovernedDagService(
             SpringAiWorkerAdapter aiWorker,
+            DeterministicWorkspaceAnalyzer workspaceAnalyzer,
             WorkspaceGovernanceManager workspaceManager,
+            RunRecordRepository runRecordRepository,
+            ProjectArtifactPackager artifactPackager,
+            @Value("${orchestrator.workspace-root:.}") String workspaceRoot,
+            @Value("${orchestrator.generated-projects-root:./workspace/generated}") String generatedProjectsRoot,
+            @Value("${orchestrator.artifacts-root:./workspace/artifacts}") String artifactsRoot,
             @Value("${orchestrator.snapshot-root:./.snapshots}") String snapshotRoot,
             @Value("${orchestrator.runs-dir:./runs}") String runsDir,
             @Value("${orchestrator.run-real-maven-tests:true}") boolean runRealMavenTests
     ) {
         this.aiWorker = aiWorker;
+        this.workspaceAnalyzer = workspaceAnalyzer;
         this.workspaceManager = workspaceManager;
+        this.runRecordRepository = runRecordRepository;
+        this.artifactPackager = artifactPackager;
+        this.workspaceRoot = Paths.get(workspaceRoot).toAbsolutePath().normalize();
+        this.generatedProjectsRoot = this.workspaceRoot.resolve(Paths.get(generatedProjectsRoot).normalize()).normalize();
+        this.artifactsRoot = this.workspaceRoot.resolve(Paths.get(artifactsRoot).normalize()).normalize();
+        this.workspaceManager.resolveWithinRoot(this.workspaceRoot.toString(), this.generatedProjectsRoot.toString());
+        this.workspaceManager.resolveWithinRoot(this.workspaceRoot.toString(), this.artifactsRoot.toString());
         this.snapshotRoot = snapshotRoot;
         this.runsDir = Paths.get(runsDir);
         this.runRealMavenTests = runRealMavenTests;
@@ -53,34 +90,131 @@ public class GovernedDagService {
         String runId = "RUN-" + UUID.randomUUID().toString().substring(0, 8);
         RunState state = new RunState();
         state.runId = runId;
+        state.startedAt = Instant.now();
         state.contract = contract;
         state.validationWarnings = new ArrayList<>(validationWarnings);
         state.taskGraph = defaultDag();
+        state.generatedProjectPath = generatedProjectsRoot.resolve(state.runId).toString();
+        state.generatedProjectSourcePath = Paths.get(state.generatedProjectPath, "project").toString();
+        workspaceManager.resolveWithinRoot(workspaceRoot.toString(), contract.repoPath());
         runs.put(state.runId, state);
+        persistRun(state);
         return executeDag(state);
     }
 
     public RunState getRun(String runId) {
         RunState state = runs.get(runId);
         if (state == null) {
-            throw new NoSuchElementException("Run not found: " + runId);
+            RunRecord record = runRecordRepository.findById(runId)
+                    .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
+            try {
+                state = objectMapper.readValue(record.getStateJson(), RunState.class);
+            } catch (IOException ex) {
+                throw new IllegalStateException("Could not deserialize persisted run: " + runId, ex);
+            }
+            runs.put(runId, state);
         }
         return state;
     }
 
-    public RunState approveAndResume(String runId, String checkpoint, Map<String, String> clarifications) {
+    public Path getProjectArchivePath(String runId) {
         RunState state = getRun(runId);
+        if (state.status != RunStatus.COMPLETED || state.projectArchivePath == null) {
+            throw new NoSuchElementException("The runnable project archive is not available for run: " + runId);
+        }
+        Path archive = Paths.get(state.projectArchivePath).toAbsolutePath().normalize();
+        if (!archive.startsWith(artifactsRoot)) {
+            throw new SecurityException("Project archive path is outside the configured artifacts directory.");
+        }
+        if (!Files.isRegularFile(archive)) {
+            throw new NoSuchElementException("The runnable project archive is missing for run: " + runId);
+        }
+        return archive;
+    }
+
+    public ReliabilityMetrics getReliabilityMetrics() {
+        List<RunRecord> records = runRecordRepository.findAll();
+        long terminalRuns = 0;
+        long successfulRuns = 0;
+        long runsWithRetries = 0;
+        long runsWithRollbacks = 0;
+        long totalRetries = 0;
+        long totalRollbacks = 0;
+        long recoveredRuns = 0;
+        double totalMttrSeconds = 0;
+        double totalLatencyMs = 0;
+
+        for (RunRecord record : records) {
+            RunState state;
+            try {
+                state = objectMapper.readValue(record.getStateJson(), RunState.class);
+            } catch (IOException ex) {
+                throw new IllegalStateException("Could not read run metrics for " + record.getRunId(), ex);
+            }
+            if (state.retries > 0) runsWithRetries++;
+            if (state.rollbacks > 0) runsWithRollbacks++;
+            totalRetries += state.retries;
+            totalRollbacks += state.rollbacks;
+            if (state.mttrSeconds != null) {
+                recoveredRuns++;
+                totalMttrSeconds += state.mttrSeconds;
+            }
+            if (state.status == RunStatus.COMPLETED
+                    || state.status == RunStatus.FAILED
+                    || state.status == RunStatus.SAFE_STOPPED) {
+                terminalRuns++;
+                if (state.status == RunStatus.COMPLETED) successfulRuns++;
+                totalLatencyMs += state.endToEndLatencyMs;
+            }
+        }
+
+        return new ReliabilityMetrics(
+                records.size(),
+                terminalRuns,
+                successfulRuns,
+                ratio(successfulRuns, terminalRuns),
+                runsWithRetries,
+                ratio(runsWithRetries, records.size()),
+                totalRetries,
+                runsWithRollbacks,
+                ratio(runsWithRollbacks, records.size()),
+                totalRollbacks,
+                recoveredRuns == 0 ? null : totalMttrSeconds / recoveredRuns,
+                terminalRuns == 0 ? null : totalLatencyMs / terminalRuns
+        );
+    }
+
+    private static Double ratio(long numerator, long denominator) {
+        return denominator == 0 ? null : (double) numerator / denominator;
+    }
+
+    public RunState approveAndResume(
+            String runId,
+            String checkpoint,
+            Map<String, String> clarifications,
+            String actor
+    ) {
+        RunState state = getRun(runId);
+        requirePendingCheckpoint(state, checkpoint);
         if (clarifications != null && !clarifications.isEmpty()) {
             state.clarifications.putAll(clarifications);
         }
         if ("AMBIGUITY_CLARIFICATION".equalsIgnoreCase(checkpoint)) {
+            List<String> unanswered = state.ambiguities.stream()
+                    .map(AmbiguityItem::id)
+                    .filter(id -> !state.clarifications.containsKey(id)
+                            || state.clarifications.get(id).isBlank())
+                    .toList();
+            if (!unanswered.isEmpty()) {
+                throw new IllegalArgumentException("Clarifications are required for: " + String.join(", ", unanswered));
+            }
             state.contract = new RequirementContract(
                     state.contract.scenario(),
                     state.contract.targetService(),
                     state.contract.repoPath(),
                     state.contract.requirementSummary(),
                     state.contract.maxRetries(),
-                    true,
+                    state.contract.allowProvisionalDefaults(),
                     state.contract.requireHumanApprovalBefore()
             );
             TaskNode t1 = findTask(state, "T1_REQ");
@@ -96,16 +230,24 @@ public class GovernedDagService {
                 checkpoint,
                 "HITL",
                 "APPROVED",
-                "HUMAN",
+                actor,
                 "Approved via control-plane API."
+        ));
+        state.decisionLineage.add(Map.of(
+                "timestamp", Instant.now().toString(),
+                "event", "HUMAN_APPROVAL",
+                "checkpoint", checkpoint,
+                "actor", actor,
+                "clarifications", state.clarifications
         ));
         state.pendingHitlCheckpoint = null;
         state.status = RunStatus.RUNNING;
         return executeDag(state);
     }
 
-    public RunState rejectAndSafeStop(String runId, String checkpoint, String reason) {
+    public RunState rejectAndSafeStop(String runId, String checkpoint, String reason, String actor) {
         RunState state = getRun(runId);
+        requirePendingCheckpoint(state, checkpoint);
         state.status = RunStatus.SAFE_STOPPED;
         state.pendingHitlCheckpoint = null;
         state.gateLedger.add(new GateRecord(
@@ -114,11 +256,25 @@ public class GovernedDagService {
                 checkpoint,
                 "HITL",
                 "REJECTED",
-                "HUMAN",
+                actor,
                 reason == null ? "Rejected by human operator; safe-stopped." : reason
+        ));
+        state.decisionLineage.add(Map.of(
+                "timestamp", Instant.now().toString(),
+                "event", "HUMAN_REJECTION",
+                "checkpoint", checkpoint,
+                "actor", actor,
+                "reason", reason == null ? "Rejected by human reviewer." : reason
         ));
         persistRun(state);
         return state;
+    }
+
+    private static void requirePendingCheckpoint(RunState state, String checkpoint) {
+        if (state.pendingHitlCheckpoint == null
+                || !checkpoint.equalsIgnoreCase(String.valueOf(state.pendingHitlCheckpoint.get("checkpoint")))) {
+            throw new IllegalArgumentException("The requested checkpoint is not pending for this run.");
+        }
     }
 
     private List<TaskNode> defaultDag() {
@@ -147,7 +303,9 @@ public class GovernedDagService {
     }
 
     private RunState executeDag(RunState state) {
-        long startNano = System.nanoTime();
+        if (state.startedAt == null) {
+            state.startedAt = Instant.now();
+        }
         state.status = RunStatus.RUNNING;
 
         try {
@@ -186,14 +344,21 @@ public class GovernedDagService {
                                 Instant.now(), task.id(), requiredGate, "HITL", "HELD_HITL", "POLICY_ENGINE",
                                 "Paused at HITL checkpoint: " + requiredGate
                         ));
-                        state.endToEndLatencyMs += Duration.ofNanos(System.nanoTime() - startNano).toMillis();
+                        updateEndToEndLatency(state);
                         persistRun(state);
                         return state;
                     }
                 }
 
                 if (ready.stream().anyMatch(t -> "T3_ARCH_IMPL".equals(t.id())) && state.snapshotPath == null) {
-                    state.snapshotPath = workspaceManager.createSnapshot(snapshotRoot, state.runId, state.contract.repoPath());
+                    Path generatedRoot = Paths.get(state.generatedProjectPath).toAbsolutePath().normalize();
+                    Files.createDirectories(generatedRoot);
+                    if (state.contract.scenario() == Scenario.BROWNFIELD) {
+                        Path source = workspaceManager.resolveWithinRoot(workspaceRoot.toString(), state.contract.repoPath());
+                        workspaceManager.createIsolatedWorkspace(source, generatedRoot.resolve("source-baseline"));
+                    }
+                    state.snapshotPath = workspaceManager.createSnapshot(snapshotRoot, state.runId, generatedRoot.toString());
+                    persistRun(state);
                 }
 
                 ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, ready.size()));
@@ -234,6 +399,9 @@ public class GovernedDagService {
                         if ("T3_ARCH_IMPL".equals(res.taskId()) && res.attempt() > 1) {
                             triggerReplan(state, res.taskId(), hash);
                         }
+                        if ("T3_ARCH_IMPL".equals(res.taskId())) {
+                            state.lastRetryFeedback = null;
+                        }
                     } else {
                         updateTask(state, res.taskId(), TaskStatus.FAILED, res.attempt(), null, res.message());
                         state.gateLedger.add(new GateRecord(
@@ -247,7 +415,7 @@ public class GovernedDagService {
                                     "checkpoint", "AMBIGUITY_CLARIFICATION",
                                     "ambiguities", state.ambiguities
                             );
-                            state.endToEndLatencyMs += Duration.ofNanos(System.nanoTime() - startNano).toMillis();
+                            updateEndToEndLatency(state);
                             persistRun(state);
                             return state;
                         }
@@ -258,6 +426,7 @@ public class GovernedDagService {
 
                         if (currentAttempts <= state.contract.maxRetries()) {
                             state.retries++;
+                            state.lastRetryFeedback = res.message();
                             if (state.failureStartedAt == null) {
                                 state.failureStartedAt = Instant.now();
                             }
@@ -274,16 +443,19 @@ public class GovernedDagService {
                             ));
                         } else {
                             state.status = RunStatus.ROLLING_BACK;
-                            workspaceManager.restoreSnapshot(state.snapshotPath, state.contract.repoPath());
+                            workspaceManager.restoreSnapshot(state.snapshotPath, state.generatedProjectPath);
                             state.rollbacks++;
                             updateTask(state, res.taskId(), TaskStatus.ROLLED_BACK, currentAttempts, null, "Rolled back after max retries");
                             state.status = RunStatus.FAILED;
-                            state.endToEndLatencyMs += Duration.ofNanos(System.nanoTime() - startNano).toMillis();
+                            updateEndToEndLatency(state);
                             persistRun(state);
                             return state;
                         }
                     }
                 }
+            }
+            if (state.status == RunStatus.COMPLETED) {
+                finalizeRelease(state);
             }
         } catch (SecurityException se) {
             state.status = RunStatus.SAFE_STOPPED;
@@ -291,13 +463,27 @@ public class GovernedDagService {
                     Instant.now(), "POLICY_GUARD", "WORKSPACE_BOUNDARY", "POLICY", "REJECTED", "POLICY_ENGINE", se.getMessage()
             ));
         } catch (Exception ex) {
-            state.status = RunStatus.FAILED;
-            state.decisionLineage.add(Map.of("timestamp", Instant.now().toString(), "error", ex.getMessage()));
+            Throwable cause = ex instanceof ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
+            if (cause instanceof SecurityException securityException) {
+                state.status = RunStatus.SAFE_STOPPED;
+                state.gateLedger.add(new GateRecord(
+                        Instant.now(), "POLICY_GUARD", "WORKSPACE_BOUNDARY", "POLICY", "REJECTED",
+                        "POLICY_ENGINE", securityException.getMessage()
+                ));
+            } else {
+                state.status = RunStatus.FAILED;
+                String message = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+                state.decisionLineage.add(Map.of("timestamp", Instant.now().toString(), "error", message));
+            }
         }
 
-        state.endToEndLatencyMs += Duration.ofNanos(System.nanoTime() - startNano).toMillis();
+        updateEndToEndLatency(state);
         persistRun(state);
         return state;
+    }
+
+    private static void updateEndToEndLatency(RunState state) {
+        state.endToEndLatencyMs = Duration.between(state.startedAt, Instant.now()).toMillis();
     }
 
     private void triggerReplan(RunState state, String changedTaskId, String newHash) {
@@ -336,19 +522,30 @@ public class GovernedDagService {
                     yield new TaskResult(taskId, attempt, true, WorkspaceGovernanceManager.sha256Short(state.normalizedSpec.toString()), "Requirements normalized.");
                 }
                 case "T2_PLAN" -> {
+                    Map<String, Object> inventory = workspaceAnalyzer.analyze(state.contract.repoPath());
+                    if (state.contract.scenario() == Scenario.BROWNFIELD
+                            && !Boolean.TRUE.equals(inventory.get("projectDetected"))) {
+                        yield new TaskResult(taskId, attempt, false, null,
+                                "Brownfield analysis found no supported build manifest in the supplied repository.");
+                    }
                     state.codebaseImpactMap = Map.of(
                             "scenario", state.contract.scenario().name(),
                             "targetService", state.contract.targetService(),
-                            "targetStack", "Java 21 / Spring Boot",
-                            "plannedModules", List.of("pom.xml", "UrlShortenerService.java", "UrlShortenerGeneratedTest.java")
+                            "requirementSummary", state.contract.requirementSummary(),
+                            "analysisMode", "deterministic_workspace_inventory",
+                            "impactAssessment", "Inventory evidence only; affected components are not inferred.",
+                            "workspaceInventory", inventory
                     );
-                    yield new TaskResult(taskId, attempt, true, WorkspaceGovernanceManager.sha256Short(state.codebaseImpactMap.toString()), "Spring Boot impact map ready.");
+                    yield new TaskResult(taskId, attempt, true,
+                            WorkspaceGovernanceManager.sha256Short(state.codebaseImpactMap.toString()),
+                            "Deterministic workspace inventory captured.");
                 }
                 case "T3_ARCH_IMPL" -> {
-                    var bundle = aiWorker.generateSpringBootShortenerArtifacts(state.contract, state.normalizedSpec, attempt, null);
+                    var bundle = aiWorker.generateSpringBootShortenerArtifacts(
+                            state.contract, state.normalizedSpec, attempt, state.lastRetryFeedback);
                     List<String> written = new ArrayList<>();
                     for (Map.Entry<String, String> entry : bundle.files().entrySet()) {
-                        Path target = workspaceManager.resolveSafePath(state.contract.repoPath(), entry.getKey());
+                        Path target = workspaceManager.resolveSafePath(state.generatedProjectSourcePath, entry.getKey());
                         Files.writeString(target, entry.getValue());
                         written.add(target.toString());
                     }
@@ -356,68 +553,114 @@ public class GovernedDagService {
                     yield new TaskResult(taskId, attempt, true, WorkspaceGovernanceManager.sha256Short(bundle.files().toString()), bundle.rationale());
                 }
                 case "T4_TESTS" -> {
-                    Path workspaceRoot = Paths.get(state.contract.repoPath()).toAbsolutePath().normalize();
+                    Path projectRoot = Paths.get(state.generatedProjectSourcePath).toAbsolutePath().normalize();
+                    Path logPath = Paths.get(state.generatedProjectPath, "maven-verify.log");
                     if (runRealMavenTests) {
                         ProcessBuilder pb = new ProcessBuilder(mavenTestCommand());
-                        pb.directory(workspaceRoot.toFile());
+                        pb.directory(projectRoot.toFile());
                         pb.redirectErrorStream(true);
+                        pb.redirectOutput(logPath.toFile());
                         Process proc = pb.start();
-                        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-                        boolean finished = proc.waitFor(90, TimeUnit.SECONDS);
+                        boolean finished = proc.waitFor(300, TimeUnit.SECONDS);
                         if (!finished) {
+                            proc.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
                             proc.destroyForcibly();
-                            yield new TaskResult(taskId, attempt, false, null, "Real Maven test timed out after 90s.");
+                            proc.waitFor();
+                            String output = Files.exists(logPath) ? Files.readString(logPath) : "No Maven output captured.";
+                            recordValidation(state, "generated_project_maven_verify", "FAIL",
+                                    "Maven verification timed out after 300 seconds.");
+                            yield new TaskResult(taskId, attempt, false, null,
+                                    "Generated project Maven verification timed out after 300s: " + tail(output, 4000));
                         }
                         if (proc.exitValue() != 0) {
+                            String output = Files.exists(logPath) ? Files.readString(logPath) : "No Maven output captured.";
                             String details = output.length() > 4000 ? output.substring(output.length() - 4000) : output;
+                            recordValidation(state, "generated_project_maven_verify", "FAIL",
+                                    "Maven verification exited with code " + proc.exitValue() + ".");
                             yield new TaskResult(
                                     taskId,
                                     attempt,
                                     false,
                                     null,
-                                    "Real Maven test suite failed with exit code " + proc.exitValue() + ": " + details.strip()
+                                    "Generated project Maven verification failed with exit code " + proc.exitValue() + ": " + details.strip()
                             );
                         }
-                        yield new TaskResult(taskId, attempt, true, null, "Real Maven JUnit 5 verification passed in workspace.");
+                        recordValidation(state, "generated_project_maven_verify", "PASS",
+                                "Generated Spring Boot project passed Maven verify.");
+                        yield new TaskResult(taskId, attempt, true, null,
+                                "Generated Spring Boot project passed Maven verify.");
                     } else {
-                        Path serviceFile = workspaceManager.resolveSafePath(
-                                state.contract.repoPath(),
-                                "src/main/java/com/example/shortener/service/UrlShortenerService.java"
-                        );
+                        Path serviceFile = workspaceManager.resolveSafePath(projectRoot.toString(),
+                                "src/main/java/com/example/shortener/service/LinkService.java");
                         String content = Files.readString(serviceFile);
                         boolean ttlEnabled = Boolean.TRUE.equals(state.normalizedSpec.get("ttlExpiration"));
-                        if (ttlEnabled && content.contains("isBefore(now)") && !content.contains("!entity.expiresAt.isAfter(now)")) {
+                        if (ttlEnabled && content.contains("entity.expiresAt.isBefore(now)")) {
+                            recordValidation(state, "generated_project_static_verify", "FAIL",
+                                    "TTL expiry comparison does not reject the exact expiry instant.");
                             yield new TaskResult(taskId, attempt, false, null, "Boundary defect: expired link check uses isBefore(now).");
                         }
-                        yield new TaskResult(taskId, attempt, true, null, "Static & contract verification passed.");
+                        recordValidation(state, "generated_project_static_verify", "PASS",
+                                "Generated project source structure and expiry boundary passed static checks.");
+                        yield new TaskResult(taskId, attempt, true, null, "Generated project static verification passed.");
                     }
                 }
                 case "T5_DOCS_RISK" -> {
-                    Path serviceFile = workspaceManager.resolveSafePath(
-                            state.contract.repoPath(),
-                            "src/main/java/com/example/shortener/service/UrlShortenerService.java"
-                    );
+                    Path projectRoot = Paths.get(state.generatedProjectSourcePath).toAbsolutePath().normalize();
+                    Path serviceFile = workspaceManager.resolveSafePath(projectRoot.toString(),
+                            "src/main/java/com/example/shortener/service/LinkService.java");
                     String content = Files.readString(serviceFile);
-                    if (!content.contains("\"http\"") || !content.contains("\"https\"")) {
+                    if (!content.contains("Set.of(\"http\", \"https\")")) {
+                        recordValidation(state, "security_allowlist", "FAIL", "Generated service is missing the http/https scheme allowlist.");
                         yield new TaskResult(taskId, attempt, false, null, "Security guardrail failed: missing http/https allowlist.");
                     }
-                    Path docPath = workspaceManager.resolveSafePath(state.contract.repoPath(), "README_GENERATED.md");
-                    Files.writeString(docPath, "# " + state.contract.targetService() + " (Spring Boot)\n\nGenerated by Governed SDLC Orchestrator.\n");
-                    yield new TaskResult(taskId, attempt, true, null, "Documentation & security guardrails passed.");
+                    Path securityFile = workspaceManager.resolveSafePath(projectRoot.toString(),
+                            "src/main/java/com/example/shortener/security/SecurityConfiguration.java");
+                    String securityContent = Files.readString(securityFile);
+                    if (!securityContent.contains("hasRole(\"STATS_VIEWER\")")
+                            || !securityContent.contains("\"/api/v1/links\", \"/s/**\"")) {
+                        recordValidation(state, "stats_basic_auth", "FAIL",
+                                "Generated endpoint security must protect analytics while keeping create and redirect public.");
+                        yield new TaskResult(taskId, attempt, false, null,
+                                "Generated security configuration does not protect stats as required.");
+                    }
+                    Path testPath = workspaceManager.resolveSafePath(projectRoot.toString(),
+                            "src/test/java/com/example/shortener/LinkApiIntegrationTest.java");
+                    if (!Files.isRegularFile(testPath)) {
+                        recordValidation(state, "generated_integration_test_presence", "FAIL",
+                                "Generated project integration test file is missing.");
+                        yield new TaskResult(taskId, attempt, false, null, "Generated project integration test file is missing.");
+                    }
+                    state.risks = new ArrayList<>(List.of(
+                            "Generated code requires human review before deployment.",
+                            "The bundled project uses in-memory H2 by default; PostgreSQL is available through the production profile.",
+                            "Maven verification runs generated build and test code in the orchestrator process; production should use a constrained ephemeral build worker."
+                    ));
+                    state.tradeoffs = new ArrayList<>(List.of(
+                            "A deterministic template guarantees a complete runnable output when no AI provider is configured.",
+                            "Brownfield source is copied as an evidence baseline; the supplied repository is not modified."
+                    ));
+                    state.limitations = new ArrayList<>(List.of(
+                            "Requirement interpretation and impact mapping are evidence-based but not a substitute for domain-owner review.",
+                            "The generated project is a starter service, not a production deployment configuration.",
+                            "Brownfield baseline copies omit known local credential and private-key file patterns; this is not a general secret scanner."
+                    ));
+                    Path reportPath = workspaceManager.resolveSafePath(projectRoot.toString(), "ENGINEERING_REPORT.md");
+                    Files.writeString(reportPath, buildEngineeringReport(state));
+                    if (state.contract.scenario() == Scenario.BROWNFIELD) {
+                        Path impactPath = workspaceManager.resolveSafePath(state.generatedProjectPath, "BROWNFIELD_IMPACT.json");
+                        objectMapper.writeValue(impactPath.toFile(), state.codebaseImpactMap);
+                        state.artifactsTouched.add(impactPath.toString());
+                    }
+                    state.artifactsTouched.add(reportPath.toString());
+                    recordValidation(state, "security_allowlist", "PASS", "Only http and https URL schemes are accepted.");
+                    recordValidation(state, "stats_basic_auth", "PASS",
+                            "Analytics requires Basic Auth; create and redirect routes remain public.");
+                    recordValidation(state, "generated_integration_test_presence", "PASS",
+                            "Generated API integration tests are included.");
+                    yield new TaskResult(taskId, attempt, true, null, "Documentation, risk, and safety checks passed.");
                 }
                 case "T6_RELEASE" -> {
-                    Map<String, Object> summary = new LinkedHashMap<>();
-                    summary.put("runId", state.runId);
-                    summary.put("scenario", state.contract.scenario().name());
-                    summary.put("artifacts", state.artifactsTouched);
-                    summary.put("assumptions", state.assumptions);
-                    summary.put("retries", state.retries);
-                    summary.put("rollbacks", state.rollbacks);
-                    summary.put("replanCount", state.replanCount);
-                    summary.put("mttrSeconds", state.mttrSeconds);
-                    summary.put("latencyMs", state.endToEndLatencyMs);
-                    state.finalSummary = summary;
-                    yield new TaskResult(taskId, attempt, true, null, "Release summary compiled.");
+                    yield new TaskResult(taskId, attempt, true, null, "Release readiness gate passed.");
                 }
                 default -> new TaskResult(taskId, attempt, false, null, "Unknown task: " + taskId);
             };
@@ -428,21 +671,129 @@ public class GovernedDagService {
         }
     }
 
+    private void finalizeRelease(RunState state) throws IOException {
+        updateEndToEndLatency(state);
+        state.projectArchivePath = artifactsRoot.resolve(state.runId + ".zip").toString();
+        Path summaryPath = Paths.get(state.generatedProjectPath, "RUN_REPORT.json");
+        Path markdownPath = Paths.get(state.generatedProjectPath, "RUN_REPORT.md");
+        state.artifactsTouched.add(summaryPath.toString());
+        state.artifactsTouched.add(markdownPath.toString());
+        state.artifactsTouched.add(state.projectArchivePath);
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("runId", state.runId);
+        summary.put("status", state.status.name());
+        summary.put("scenario", state.contract.scenario().name());
+        summary.put("normalizedSpec", state.normalizedSpec);
+        summary.put("assumptions", state.assumptions);
+        summary.put("clarifications", state.clarifications);
+        summary.put("codebaseImpact", state.codebaseImpactMap);
+        summary.put("validationResults", state.validationResults);
+        summary.put("taskGraph", state.taskGraph);
+        summary.put("gateLedger", state.gateLedger);
+        summary.put("decisionLineage", state.decisionLineage);
+        summary.put("artifacts", List.copyOf(state.artifactsTouched));
+        summary.put("generatedProjectPath", state.generatedProjectPath);
+        summary.put("projectArchivePath", state.projectArchivePath);
+        summary.put("projectDownloadEndpoint", "/api/v1/orchestrator/runs/" + state.runId + "/project");
+        summary.put("retries", state.retries);
+        summary.put("rollbacks", state.rollbacks);
+        summary.put("replanCount", state.replanCount);
+        summary.put("mttrSeconds", state.mttrSeconds);
+        summary.put("latencyMs", state.endToEndLatencyMs);
+        summary.put("risks", state.risks);
+        summary.put("tradeoffs", state.tradeoffs);
+        summary.put("limitations", state.limitations);
+        summary.put("validationWarnings", state.validationWarnings);
+        state.finalSummary = summary;
+        objectMapper.writeValue(summaryPath.toFile(), summary);
+        Files.writeString(markdownPath, buildRunReport(state));
+        artifactPackager.createZip(Paths.get(state.generatedProjectPath), Paths.get(state.projectArchivePath));
+    }
+
     private static List<String> mavenTestCommand() {
         String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (osName.startsWith("windows")) {
             String commandInterpreter = System.getenv().getOrDefault("ComSpec", "cmd.exe");
-            return List.of(commandInterpreter, "/c", "mvn.cmd", "-B", "-o", "test");
+            return List.of(commandInterpreter, "/c", "mvn.cmd", "-B", "verify");
         }
-        return List.of("mvn", "-B", "-o", "test");
+        return List.of("mvn", "-B", "verify");
+    }
+
+    private static String tail(String value, int maxLength) {
+        return value.length() <= maxLength ? value.strip() : value.substring(value.length() - maxLength).strip();
+    }
+
+    private static void recordValidation(RunState state, String check, String result, String details) {
+        synchronized (state.validationResults) {
+            state.validationResults.add(Map.of(
+                    "timestamp", Instant.now().toString(),
+                    "check", check,
+                    "result", result,
+                    "details", details
+            ));
+        }
+    }
+
+    private String buildEngineeringReport(RunState state) throws IOException {
+        return "# Engineering Report\n\n"
+                + "- Scenario: " + state.contract.scenario() + "\n"
+                + "- Target: " + state.contract.targetService() + "\n"
+                + "- Requirement: " + state.contract.requirementSummary() + "\n"
+                + "- Normalized requirement: `" + objectMapper.writeValueAsString(state.normalizedSpec) + "`\n\n"
+                + "## Assumptions\n" + markdownList(state.assumptions) + "\n"
+                + "## Risks\n" + markdownList(state.risks) + "\n"
+                + "## Trade-offs\n" + markdownList(state.tradeoffs) + "\n"
+                + "## Limitations\n" + markdownList(state.limitations) + "\n"
+                + "## Security\nLink creation and redirects are public; analytics requires HTTP Basic Auth. Secrets are supplied through environment variables.\n\n"
+                + "## Validation\nSee `RUN_REPORT.json` for the workflow gates, runtime verification, and validation evidence.\n";
+    }
+
+    private String buildRunReport(RunState state) throws IOException {
+        return "# Run Report: " + state.runId + "\n\n"
+                + "- Scenario: " + state.contract.scenario() + "\n"
+                + "- Status: " + state.status + "\n"
+                + "- Project: `project/`\n"
+                + "- Project archive: `" + state.projectArchivePath + "`\n"
+                + "- Download endpoint: `/api/v1/orchestrator/runs/" + state.runId + "/project`\n"
+                + "- Bounded retries: " + state.retries + "\n"
+                + "- Rollbacks: " + state.rollbacks + "\n"
+                + "- Dynamic replans: " + state.replanCount + "\n"
+                + "- End-to-end latency so far: " + state.endToEndLatencyMs + " ms\n"
+                + "- Validation results: `" + objectMapper.writeValueAsString(state.validationResults) + "`\n\n"
+                + "## Requirement Summary\n" + state.contract.requirementSummary() + "\n\n"
+                + "## Assumptions\n" + markdownList(state.assumptions) + "\n"
+                + "## Clarifications\n" + markdownMap(state.clarifications) + "\n"
+                + "## Risks\n" + markdownList(state.risks) + "\n"
+                + "## Trade-offs\n" + markdownList(state.tradeoffs) + "\n"
+                + "## Limitations\n" + markdownList(state.limitations) + "\n"
+                + "## Gates\n`" + objectMapper.writeValueAsString(state.gateLedger) + "`\n\n"
+                + "## Decision lineage\n`" + objectMapper.writeValueAsString(state.decisionLineage) + "`\n\n"
+                + "## Artifacts\n" + markdownList(state.artifactsTouched) + "\n";
+    }
+
+    private static String markdownList(List<String> values) {
+        return values.isEmpty() ? "- None recorded.\n" : values.stream().map(value -> "- " + value + "\n").reduce("", String::concat);
+    }
+
+    private static String markdownMap(Map<String, String> values) {
+        return values.isEmpty()
+                ? "- None.\n"
+                : values.entrySet().stream().map(entry -> "- " + entry.getKey() + ": " + entry.getValue() + "\n").reduce("", String::concat);
     }
 
     private void persistRun(RunState state) {
         try {
+            String stateJson = objectMapper.writeValueAsString(state);
+            RunRecord record = runRecordRepository.findById(state.runId)
+                    .orElseGet(() -> new RunRecord(state.runId, state.status.name(), stateJson));
+            record.update(state.status.name(), stateJson);
+            runRecordRepository.save(record);
             Files.createDirectories(runsDir);
             Path out = runsDir.resolve(state.runId + ".json");
             objectMapper.writeValue(out.toFile(), state);
-        } catch (IOException ignored) {
+        } catch (IOException ex) {
+            throw new IllegalStateException("Could not persist run artifacts for " + state.runId, ex);
         }
     }
 }

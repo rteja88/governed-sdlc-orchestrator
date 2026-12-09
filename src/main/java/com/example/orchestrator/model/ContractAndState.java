@@ -62,6 +62,7 @@ public class ContractAndState {
 
     public static class RunState {
         public String runId;
+        public Instant startedAt;
         public RequirementContract contract;
         public RunStatus status = RunStatus.RUNNING;
         public Map<String, Object> normalizedSpec = new LinkedHashMap<>();
@@ -71,8 +72,15 @@ public class ContractAndState {
         public Map<String, Object> codebaseImpactMap = new LinkedHashMap<>();
         public List<TaskNode> taskGraph = new ArrayList<>();
         public List<String> artifactsTouched = new ArrayList<>();
+        public String generatedProjectPath;
+        public String generatedProjectSourcePath;
+        public String projectArchivePath;
         public List<GateRecord> gateLedger = new ArrayList<>();
         public List<Map<String, Object>> decisionLineage = new ArrayList<>();
+        public List<Map<String, Object>> validationResults = new ArrayList<>();
+        public List<String> risks = new ArrayList<>();
+        public List<String> tradeoffs = new ArrayList<>();
+        public List<String> limitations = new ArrayList<>();
         public Map<String, Object> pendingHitlCheckpoint;
         public Set<String> approvedCheckpoints = new HashSet<>();
         public String snapshotPath;
@@ -84,5 +92,6 @@ public class ContractAndState {
         public long endToEndLatencyMs = 0;
         public Map<String, Object> finalSummary = new LinkedHashMap<>();
         public List<String> validationWarnings = new ArrayList<>();
+        public String lastRetryFeedback;
     }
 }
