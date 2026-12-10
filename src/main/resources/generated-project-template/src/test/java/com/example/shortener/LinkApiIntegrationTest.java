@@ -11,15 +11,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {
-        "shortener.security.username=test-stats",
-        "shortener.security.password=test-stats-password"
-})
+@SpringBootTest
 @AutoConfigureMockMvc
 class LinkApiIntegrationTest {
 
@@ -35,7 +31,7 @@ class LinkApiIntegrationTest {
     }
 
     @Test
-    void createsRedirectsAndTracksAnalytics() throws Exception {
+    void createsRedirectsAndTracksPublicAnalytics() throws Exception {
         mockMvc.perform(post("/api/v1/links")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -49,10 +45,6 @@ class LinkApiIntegrationTest {
                 .andExpect(header().string("Location", "https://example.com/docs"));
 
         mockMvc.perform(get("/api/v1/links/docs-link/stats"))
-                .andExpect(status().isUnauthorized());
-
-        mockMvc.perform(get("/api/v1/links/docs-link/stats")
-                        .with(httpBasic("test-stats", "test-stats-password")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.clickCount").value(1));
     }

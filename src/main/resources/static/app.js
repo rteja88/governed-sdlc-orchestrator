@@ -1,26 +1,5 @@
-const shortenForm = document.querySelector("#shorten-form");
-const createButton = document.querySelector("#create-button");
-const createMessage = document.querySelector("#create-message");
-const linkResult = document.querySelector("#link-result");
-const statsForm = document.querySelector("#stats-form");
-const statsButton = document.querySelector("#stats-button");
-const statsMessage = document.querySelector("#stats-message");
-const statsResult = document.querySelector("#stats-result");
-const statsCodeInput = document.querySelector("#stats-code");
-const authForm = document.querySelector("#auth-form");
-const authStatus = document.querySelector("#auth-status");
-const authUsernameInput = document.querySelector("#auth-username");
-const authPasswordInput = document.querySelector("#auth-password");
-const signOutButton = document.querySelector("#sign-out-button");
-let basicAuthorization = "";
-let authenticatedUsername = "";
-let createdCode = "";
-
 async function requestJson(url, options) {
     const requestOptions = { ...options, headers: new Headers(options && options.headers ? options.headers : {}) };
-    if (basicAuthorization) {
-        requestOptions.headers.set("Authorization", basicAuthorization);
-    }
     const response = await fetch(url, requestOptions);
     const text = await response.text();
     let data = {};
@@ -32,46 +11,27 @@ async function requestJson(url, options) {
         }
     }
     if (!response.ok) {
-        if (response.status === 401) {
-            basicAuthorization = "";
-            authenticatedUsername = "";
-            updateAuthStatus();
-        }
         const message = data.detail || data.message || data.error || `Request failed (${response.status})`;
         throw new Error(message);
     }
     return data;
 }
 
-function updateAuthStatus() {
-    const signedIn = Boolean(basicAuthorization);
-    authStatus.textContent = signedIn ? `Signed in: ${authenticatedUsername}` : "Sign in";
-    authForm.querySelector('button[type="submit"]').hidden = signedIn;
-    signOutButton.hidden = !signedIn;
-    authUsernameInput.disabled = signedIn;
-    authPasswordInput.disabled = signedIn;
-    if (signedIn) {
-        authPasswordInput.value = "";
+function formatDate(value) {
+    if (!value) {
+        return "Never";
     }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
 }
 
-authForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    authenticatedUsername = authUsernameInput.value.trim();
-    basicAuthorization = `Basic ${btoa(`${authenticatedUsername}:${authPasswordInput.value}`)}`;
-    updateAuthStatus();
-    authForm.closest("details").open = false;
-});
-
-signOutButton.addEventListener("click", () => {
-    basicAuthorization = "";
-    authenticatedUsername = "";
-    authUsernameInput.disabled = false;
-    authPasswordInput.disabled = false;
-    authPasswordInput.value = "";
-    authUsernameInput.value = "";
-    updateAuthStatus();
-});
+async function loadStats(code) {
+    const normalizedCode = code.trim();
+    if (!normalizedCode) {
+        throw new Error("Enter a short code to look up.");
+    }
+    return requestJson(`/api/v1/links/${encodeURIComponent(normalizedCode)}/stats`);
+}
 
 function showMessage(element, message, isError) {
     element.textContent = message;
@@ -85,128 +45,6 @@ function clearMessage(element) {
     element.hidden = true;
 }
 
-function formatDate(value) {
-    if (!value) {
-        return "Never";
-    }
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
-}
-
-function renderStats(data) {
-    document.querySelector("#stats-result-code").textContent = data.code;
-    document.querySelector("#stats-click-count").textContent = data.clickCount;
-    document.querySelector("#stats-destination").textContent = data.longUrl;
-    document.querySelector("#stats-created").textContent = formatDate(data.createdAt);
-    document.querySelector("#stats-expires").textContent = formatDate(data.expiresAt);
-    document.querySelector("#stats-last-click").textContent = formatDate(data.lastAccessedAt);
-    const statsShortUrl = document.querySelector("#stats-short-url");
-    statsShortUrl.href = data.shortUrl;
-    statsResult.hidden = false;
-}
-
-async function loadStats(code) {
-    const normalizedCode = code.trim();
-    if (!normalizedCode) {
-        throw new Error("Enter a short code to look up.");
-    }
-    const data = await requestJson(`/api/v1/links/${encodeURIComponent(normalizedCode)}/stats`);
-    renderStats(data);
-    return data;
-}
-
-shortenForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    clearMessage(createMessage);
-    linkResult.hidden = true;
-    createButton.disabled = true;
-    createButton.querySelector("span").textContent = "Creating...";
-
-    const body = {
-        longUrl: document.querySelector("#long-url").value.trim()
-    };
-    const customAlias = document.querySelector("#custom-alias").value.trim();
-    const ttlHoursValue = document.querySelector("#ttl-hours").value;
-    if (customAlias) {
-        body.customAlias = customAlias;
-    }
-    if (ttlHoursValue) {
-        body.ttlSeconds = Math.round(Number(ttlHoursValue) * 3600);
-    }
-
-    try {
-        const data = await requestJson("/api/v1/links", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-        });
-        createdCode = data.code;
-        document.querySelector("#result-code").textContent = data.code;
-        const shortUrl = document.querySelector("#short-url");
-        shortUrl.href = data.shortUrl;
-        shortUrl.textContent = data.shortUrl;
-        document.querySelector("#open-link").href = data.shortUrl;
-        statsCodeInput.value = data.code;
-        linkResult.hidden = false;
-        document.querySelector("#created-stats").hidden = false;
-        showMessage(createMessage, "Short link created. Share it or open it to record a click.", false);
-        await refreshCreatedStats();
-    } catch (error) {
-        showMessage(createMessage, error.message, true);
-    } finally {
-        createButton.disabled = false;
-        createButton.querySelector("span").textContent = "Create short link";
-    }
-});
-
-async function refreshCreatedStats() {
-    if (!createdCode) {
-        return;
-    }
-    try {
-        const data = await loadStats(createdCode);
-        document.querySelector("#click-count").textContent = data.clickCount;
-        document.querySelector("#expiry-summary").textContent = data.expiresAt
-            ? `Expires ${formatDate(data.expiresAt)}`
-            : "No expiry";
-    } catch (error) {
-        showMessage(createMessage, `Link created, but stats could not be loaded: ${error.message}`, true);
-    }
-}
-
-document.querySelector("#copy-button").addEventListener("click", async () => {
-    const shortUrl = document.querySelector("#short-url").href;
-    try {
-        await navigator.clipboard.writeText(shortUrl);
-        showMessage(createMessage, "Short link copied to clipboard.", false);
-    } catch (error) {
-        showMessage(createMessage, `Could not copy the link: ${error.message}`, true);
-    }
-});
-
-document.querySelector("#refresh-created-stats").addEventListener("click", refreshCreatedStats);
-
-statsForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    clearMessage(statsMessage);
-    statsButton.disabled = true;
-    statsButton.textContent = "Looking up...";
-    try {
-        await loadStats(statsCodeInput.value);
-        showMessage(statsMessage, "Stats updated.", false);
-    } catch (error) {
-        statsResult.hidden = true;
-        showMessage(statsMessage, error.message, true);
-    } finally {
-        statsButton.disabled = false;
-        statsButton.textContent = "Look up";
-    }
-});
-
-const linksView = document.querySelector("#links-view");
-const agentView = document.querySelector("#agent-view");
-const linksModeButton = document.querySelector("#links-mode");
-const agentModeButton = document.querySelector("#agent-mode");
 const chatForm = document.querySelector("#agent-chat-form");
 const chatInput = document.querySelector("#chat-message");
 const chatTranscript = document.querySelector("#chat-transcript");
@@ -224,20 +62,7 @@ let lastShortCode = "";
 let lastShortUrl = "";
 let clarificationAnswers = {};
 
-appendChatMessage("assistant", "Hello! I can review a requirement document before running it, create a short link, or look up stats for a link I created. I work deterministically; ask a follow-up or give a clear instruction.");
-
-function setMode(mode) {
-    const showAgent = mode === "agent";
-    linksView.hidden = showAgent;
-    agentView.hidden = !showAgent;
-    linksModeButton.classList.toggle("is-active", !showAgent);
-    agentModeButton.classList.toggle("is-active", showAgent);
-    linksModeButton.setAttribute("aria-selected", String(!showAgent));
-    agentModeButton.setAttribute("aria-selected", String(showAgent));
-}
-
-linksModeButton.addEventListener("click", () => setMode("links"));
-agentModeButton.addEventListener("click", () => setMode("agent"));
+appendChatMessage("assistant", "Hello! I can review requirement documents, run a governed engineering workflow, create a short link, or check usage for a link created here. Ask a follow-up or give a clear instruction.");
 
 function textElement(tagName, text, className) {
     const element = document.createElement(tagName);
@@ -744,16 +569,15 @@ document.querySelector("#refresh-run-button").addEventListener("click", async (e
 });
 
 document.querySelector("#download-project-button").addEventListener("click", async (event) => {
-    if (!currentRunId || !basicAuthorization) {
-        showMessage(agentMessage, "Sign in with a run viewer or operator account to download the project.", true);
+    if (!currentRunId) {
+        showMessage(agentMessage, "Start a run before downloading its project.", true);
         return;
     }
     const button = event.currentTarget;
     button.disabled = true;
     try {
         const response = await fetch(
-            `/api/v1/orchestrator/runs/${encodeURIComponent(currentRunId)}/project`,
-            { headers: { Authorization: basicAuthorization } }
+            `/api/v1/orchestrator/runs/${encodeURIComponent(currentRunId)}/project`
         );
         if (!response.ok) {
             const details = await response.text();

@@ -4,7 +4,7 @@ Standalone Java 21 / Spring Boot 3.4.3 URL shortener generated for the `{{SCENAR
 
 ## Run locally
 
-Copy `.env.example` to `.env`, replace the placeholder passwords, then set `SHORTENER_USERNAME` and `SHORTENER_PASSWORD` in the environment before starting the service; there are no default credentials.
+The default profile uses H2 and requires no credentials.
 
 ```shell
 mvn spring-boot:run
@@ -19,7 +19,7 @@ The default profile uses H2 for a zero-setup demo. For PostgreSQL, set `SPRING_P
 - `GET /api/v1/links/{code}/stats` returns click count and link timestamps.
 - `GET /actuator/health` reports application health.
 
-Link creation, redirects, and health are public. Link statistics require HTTP Basic Auth using `SHORTENER_USERNAME` and `SHORTENER_PASSWORD`.
+All application endpoints are available without authentication.
 Only valid `http` and `https` destination URLs are accepted. Expired links return HTTP 410; unknown codes return HTTP 404. Click counters are updated in the relational store.
 
 ## Verify
@@ -28,9 +28,9 @@ Only valid `http` and `https` destination URLs are accepted. Expired links retur
 mvn -B verify
 ```
 
-The integration tests exercise public link creation and redirects, protected analytics, unsafe URL rejection, and TTL expiry.
+The integration tests exercise link creation, redirects, public analytics, unsafe URL rejection, and TTL expiry.
 
-For PostgreSQL/Docker Compose, configure `DATABASE_PASSWORD`, `SHORTENER_USERNAME`, and `SHORTENER_PASSWORD` in `.env`.
+For PostgreSQL/Docker Compose, configure `DATABASE_PASSWORD` in `.env`.
 
 ## Requirement delivered
 

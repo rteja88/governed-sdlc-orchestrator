@@ -17,7 +17,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -116,23 +115,21 @@ public class GovernanceController {
     @PostMapping("/runs/{runId}/hitl/approve")
     public ResponseEntity<RunState> approveHitl(
             @PathVariable("runId") String runId,
-            @RequestBody Map<String, Object> payload,
-            Principal principal
+            @RequestBody Map<String, Object> payload
     ) {
         String checkpoint = String.valueOf(payload.getOrDefault("checkpoint", "RELEASE_READINESS"));
         @SuppressWarnings("unchecked")
         Map<String, String> clarifications = (Map<String, String>) payload.getOrDefault("clarifications", Map.of());
-        return ResponseEntity.ok(dagService.approveAndResume(runId, checkpoint, clarifications, principal.getName()));
+        return ResponseEntity.ok(dagService.approveAndResume(runId, checkpoint, clarifications, "human"));
     }
 
     @PostMapping("/runs/{runId}/hitl/reject")
     public ResponseEntity<RunState> rejectHitl(
             @PathVariable("runId") String runId,
-            @RequestBody Map<String, Object> payload,
-            Principal principal
+            @RequestBody Map<String, Object> payload
     ) {
         String checkpoint = String.valueOf(payload.getOrDefault("checkpoint", "RELEASE_READINESS"));
         String reason = String.valueOf(payload.getOrDefault("reason", "Rejected by human reviewer."));
-        return ResponseEntity.ok(dagService.rejectAndSafeStop(runId, checkpoint, reason, principal.getName()));
+        return ResponseEntity.ok(dagService.rejectAndSafeStop(runId, checkpoint, reason, "human"));
     }
 }

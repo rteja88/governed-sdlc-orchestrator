@@ -11,12 +11,6 @@ import java.sql.SQLException;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {
-        "ORCHESTRATOR_VIEWER_USERNAME=test-viewer",
-        "ORCHESTRATOR_VIEWER_PASSWORD=test-viewer-password",
-        "ORCHESTRATOR_OPERATOR_USERNAME=test-operator",
-        "ORCHESTRATOR_OPERATOR_PASSWORD=test-operator-password",
-        "ORCHESTRATOR_APPROVER_USERNAME=test-approver",
-        "ORCHESTRATOR_APPROVER_PASSWORD=test-approver-password",
         "RUN_REAL_MAVEN_TESTS=false"
 })
 class DefaultDatabaseConfigurationTest {

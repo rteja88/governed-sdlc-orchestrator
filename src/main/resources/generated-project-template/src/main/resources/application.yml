@@ -1,9 +1,5 @@
 server:
   port: 8080
-shortener:
-  security:
-    username: ${SHORTENER_USERNAME:}
-    password: ${SHORTENER_PASSWORD:}
 spring:
   application:
     name: {{ARTIFACT_ID}}

@@ -27,7 +27,6 @@ public class RunnableProjectGenerator {
             "src/main/java/com/example/shortener/model/LinkEntity.java",
             "src/main/java/com/example/shortener/model/LinkResponse.java",
             "src/main/java/com/example/shortener/repository/LinkRepository.java",
-            "src/main/java/com/example/shortener/security/SecurityConfiguration.java",
             "src/main/java/com/example/shortener/service/LinkService.java",
             "src/main/resources/application.yml",
             "src/main/resources/application-postgres.yml",

@@ -31,20 +31,8 @@ spring:
 orchestrator:
   workspace-path: ./workspace/url-shortener
   workspace-root: .
-  generated-projects-root: ./workspace/generated
   artifacts-root: ./workspace/artifacts
   snapshot-root: ./.snapshots
   runs-dir: ./runs
   default-max-retries: 2
   run-real-maven-tests: ${RUN_REAL_MAVEN_TESTS:true}
-  security:
-    users:
-      - username: ${ORCHESTRATOR_VIEWER_USERNAME:}
-        password: ${ORCHESTRATOR_VIEWER_PASSWORD:}
-        roles: [RUN_VIEWER]
-      - username: ${ORCHESTRATOR_OPERATOR_USERNAME:}
-        password: ${ORCHESTRATOR_OPERATOR_PASSWORD:}
-        roles: [RUN_OPERATOR]
-      - username: ${ORCHESTRATOR_APPROVER_USERNAME:}
-        password: ${ORCHESTRATOR_APPROVER_PASSWORD:}
-        roles: [APPROVER]

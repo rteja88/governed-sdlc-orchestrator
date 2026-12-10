@@ -43,7 +43,6 @@ public class GovernedDagService {
     private final RunRecordRepository runRecordRepository;
     private final ProjectArtifactPackager artifactPackager;
     private final Path workspaceRoot;
-    private final Path generatedProjectsRoot;
     private final Path artifactsRoot;
     private final String snapshotRoot;
     private final Path runsDir;
@@ -58,7 +57,6 @@ public class GovernedDagService {
             RunRecordRepository runRecordRepository,
             ProjectArtifactPackager artifactPackager,
             @Value("${orchestrator.workspace-root:.}") String workspaceRoot,
-            @Value("${orchestrator.generated-projects-root:./workspace/generated}") String generatedProjectsRoot,
             @Value("${orchestrator.artifacts-root:./workspace/artifacts}") String artifactsRoot,
             @Value("${orchestrator.snapshot-root:./.snapshots}") String snapshotRoot,
             @Value("${orchestrator.runs-dir:./runs}") String runsDir,
@@ -70,9 +68,7 @@ public class GovernedDagService {
         this.runRecordRepository = runRecordRepository;
         this.artifactPackager = artifactPackager;
         this.workspaceRoot = Paths.get(workspaceRoot).toAbsolutePath().normalize();
-        this.generatedProjectsRoot = this.workspaceRoot.resolve(Paths.get(generatedProjectsRoot).normalize()).normalize();
         this.artifactsRoot = this.workspaceRoot.resolve(Paths.get(artifactsRoot).normalize()).normalize();
-        this.workspaceManager.resolveWithinRoot(this.workspaceRoot.toString(), this.generatedProjectsRoot.toString());
         this.workspaceManager.resolveWithinRoot(this.workspaceRoot.toString(), this.artifactsRoot.toString());
         this.snapshotRoot = snapshotRoot;
         this.runsDir = Paths.get(runsDir);
@@ -94,9 +90,12 @@ public class GovernedDagService {
         state.contract = contract;
         state.validationWarnings = new ArrayList<>(validationWarnings);
         state.taskGraph = defaultDag();
-        state.generatedProjectPath = generatedProjectsRoot.resolve(state.runId).toString();
-        state.generatedProjectSourcePath = Paths.get(state.generatedProjectPath, "project").toString();
-        workspaceManager.resolveWithinRoot(workspaceRoot.toString(), contract.repoPath());
+        Path outputPath = workspaceManager.resolveWithinRoot(workspaceRoot.toString(), contract.repoPath());
+        if (outputPath.equals(workspaceRoot)) {
+            throw new SecurityException("REPO_PATH must be a child directory of the configured workspace root.");
+        }
+        state.generatedProjectPath = outputPath.toString();
+        state.generatedProjectSourcePath = outputPath.toString();
         runs.put(state.runId, state);
         persistRun(state);
         return executeDag(state);
@@ -353,10 +352,6 @@ public class GovernedDagService {
                 if (ready.stream().anyMatch(t -> "T3_ARCH_IMPL".equals(t.id())) && state.snapshotPath == null) {
                     Path generatedRoot = Paths.get(state.generatedProjectPath).toAbsolutePath().normalize();
                     Files.createDirectories(generatedRoot);
-                    if (state.contract.scenario() == Scenario.BROWNFIELD) {
-                        Path source = workspaceManager.resolveWithinRoot(workspaceRoot.toString(), state.contract.repoPath());
-                        workspaceManager.createIsolatedWorkspace(source, generatedRoot.resolve("source-baseline"));
-                    }
                     state.snapshotPath = workspaceManager.createSnapshot(snapshotRoot, state.runId, generatedRoot.toString());
                     persistRun(state);
                 }
@@ -543,6 +538,11 @@ public class GovernedDagService {
                 case "T3_ARCH_IMPL" -> {
                     var bundle = aiWorker.generateSpringBootShortenerArtifacts(
                             state.contract, state.normalizedSpec, attempt, state.lastRetryFeedback);
+                    Path obsoleteSecurityConfiguration = workspaceManager.resolveSafePath(
+                            state.generatedProjectSourcePath,
+                            "src/main/java/com/example/shortener/security/SecurityConfiguration.java"
+                    );
+                    Files.deleteIfExists(obsoleteSecurityConfiguration);
                     List<String> written = new ArrayList<>();
                     for (Map.Entry<String, String> entry : bundle.files().entrySet()) {
                         Path target = workspaceManager.resolveSafePath(state.generatedProjectSourcePath, entry.getKey());
@@ -615,13 +615,18 @@ public class GovernedDagService {
                     }
                     Path securityFile = workspaceManager.resolveSafePath(projectRoot.toString(),
                             "src/main/java/com/example/shortener/security/SecurityConfiguration.java");
-                    String securityContent = Files.readString(securityFile);
-                    if (!securityContent.contains("hasRole(\"STATS_VIEWER\")")
-                            || !securityContent.contains("\"/api/v1/links\", \"/s/**\"")) {
-                        recordValidation(state, "stats_basic_auth", "FAIL",
-                                "Generated endpoint security must protect analytics while keeping create and redirect public.");
+                    if (Files.exists(securityFile)) {
+                        recordValidation(state, "public_api_access", "FAIL",
+                                "Generated application still contains an authentication configuration.");
                         yield new TaskResult(taskId, attempt, false, null,
-                                "Generated security configuration does not protect stats as required.");
+                                "Generated application authentication configuration must be removed.");
+                    }
+                    Path projectPom = workspaceManager.resolveSafePath(projectRoot.toString(), "pom.xml");
+                    if (Files.readString(projectPom).contains("spring-boot-starter-security")) {
+                        recordValidation(state, "public_api_access", "FAIL",
+                                "Generated application still includes the Spring Security starter.");
+                        yield new TaskResult(taskId, attempt, false, null,
+                                "Generated application must not include Spring Security.");
                     }
                     Path testPath = workspaceManager.resolveSafePath(projectRoot.toString(),
                             "src/test/java/com/example/shortener/LinkApiIntegrationTest.java");
@@ -633,16 +638,17 @@ public class GovernedDagService {
                     state.risks = new ArrayList<>(List.of(
                             "Generated code requires human review before deployment.",
                             "The bundled project uses in-memory H2 by default; PostgreSQL is available through the production profile.",
-                            "Maven verification runs generated build and test code in the orchestrator process; production should use a constrained ephemeral build worker."
+                            "Maven verification runs generated build and test code in the orchestrator process; production should use a constrained ephemeral build worker.",
+                            "The prototype has no application authentication; do not expose it to untrusted networks."
                     ));
                     state.tradeoffs = new ArrayList<>(List.of(
                             "A deterministic template guarantees a complete runnable output when no AI provider is configured.",
-                            "Brownfield source is copied as an evidence baseline; the supplied repository is not modified."
+                            "Brownfield output is written to the supplied REPO_PATH; rollback snapshots preserve the pre-run state."
                     ));
                     state.limitations = new ArrayList<>(List.of(
                             "Requirement interpretation and impact mapping are evidence-based but not a substitute for domain-owner review.",
                             "The generated project is a starter service, not a production deployment configuration.",
-                            "Brownfield baseline copies omit known local credential and private-key file patterns; this is not a general secret scanner."
+                            "Release archives omit common local credential and private-key file patterns; this is not a general secret scanner."
                     ));
                     Path reportPath = workspaceManager.resolveSafePath(projectRoot.toString(), "ENGINEERING_REPORT.md");
                     Files.writeString(reportPath, buildEngineeringReport(state));
@@ -653,8 +659,8 @@ public class GovernedDagService {
                     }
                     state.artifactsTouched.add(reportPath.toString());
                     recordValidation(state, "security_allowlist", "PASS", "Only http and https URL schemes are accepted.");
-                    recordValidation(state, "stats_basic_auth", "PASS",
-                            "Analytics requires Basic Auth; create and redirect routes remain public.");
+                    recordValidation(state, "public_api_access", "PASS",
+                            "Application endpoints are available without authentication.");
                     recordValidation(state, "generated_integration_test_presence", "PASS",
                             "Generated API integration tests are included.");
                     yield new TaskResult(taskId, attempt, true, null, "Documentation, risk, and safety checks passed.");
@@ -745,7 +751,7 @@ public class GovernedDagService {
                 + "## Risks\n" + markdownList(state.risks) + "\n"
                 + "## Trade-offs\n" + markdownList(state.tradeoffs) + "\n"
                 + "## Limitations\n" + markdownList(state.limitations) + "\n"
-                + "## Security\nLink creation and redirects are public; analytics requires HTTP Basic Auth. Secrets are supplied through environment variables.\n\n"
+                + "## Security\nThe prototype has no application authentication. Only HTTP and HTTPS destination URLs are accepted.\n\n"
                 + "## Validation\nSee `RUN_REPORT.json` for the workflow gates, runtime verification, and validation evidence.\n";
     }
 
@@ -753,7 +759,7 @@ public class GovernedDagService {
         return "# Run Report: " + state.runId + "\n\n"
                 + "- Scenario: " + state.contract.scenario() + "\n"
                 + "- Status: " + state.status + "\n"
-                + "- Project: `project/`\n"
+                + "- Application output: `" + state.contract.repoPath() + "`\n"
                 + "- Project archive: `" + state.projectArchivePath + "`\n"
                 + "- Download endpoint: `/api/v1/orchestrator/runs/" + state.runId + "/project`\n"
                 + "- Bounded retries: " + state.retries + "\n"

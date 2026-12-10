@@ -29,12 +29,18 @@ public class SpringAiWorkerAdapter {
             "src/main/java/com/example/shortener/model/LinkEntity.java",
             "src/main/java/com/example/shortener/model/LinkResponse.java",
             "src/main/java/com/example/shortener/repository/LinkRepository.java",
-            "src/main/java/com/example/shortener/security/SecurityConfiguration.java",
             "src/main/java/com/example/shortener/service/LinkService.java",
             "src/main/resources/application.yml",
             "src/test/java/com/example/shortener/LinkApiIntegrationTest.java",
             "README.md",
             "ENGINEERING_REPORT.md"
+    );
+    private static final Set<String> AUTHENTICATION_MARKERS = Set.of(
+            "spring-boot-starter-security",
+            "securityfilterchain",
+            "httpbasic(",
+            "userdetailsservice",
+            "authorizehttprequests"
     );
 
     private final ChatClient chatClient;
@@ -149,8 +155,8 @@ public class SpringAiWorkerAdapter {
                                 Include all required files at the exact relative paths:
                                 {requiredFiles}
                                 Implement POST /api/v1/links, GET /s/{code}, GET /api/v1/links/{code}/stats,
-                                HTTP/HTTPS validation, persistent click analytics, and TTL expiry.
-                                The integration test must check those routes and the expiry boundary.
+                                HTTP/HTTPS validation, public persistent click analytics, and TTL expiry.
+                                Do not add authentication or security configuration. The integration test must check those routes and the expiry boundary without credentials.
                                 Contract: {contract}
                                 Normalized requirements: {spec}
                                 Attempt: {attempt}
@@ -179,10 +185,18 @@ public class SpringAiWorkerAdapter {
     }
 
     private static boolean isCompleteProject(CodeBundleOutput output) {
-        return output != null && output.files() != null
-                && REQUIRED_PROJECT_FILES.stream().allMatch(path -> {
+        if (output == null || output.files() == null
+                || !REQUIRED_PROJECT_FILES.stream().allMatch(path -> {
                     String content = output.files().get(path);
                     return content != null && !content.isBlank();
-                });
+                })) {
+            return false;
+        }
+        return output.files().entrySet().stream().noneMatch(entry -> {
+            String path = entry.getKey() == null ? "" : entry.getKey().toLowerCase(Locale.ROOT);
+            String content = entry.getValue() == null ? "" : entry.getValue().toLowerCase(Locale.ROOT);
+            return path.contains("/security/")
+                    || AUTHENTICATION_MARKERS.stream().anyMatch(content::contains);
+        });
     }
 }

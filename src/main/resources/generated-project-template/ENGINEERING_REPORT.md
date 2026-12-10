@@ -18,7 +18,7 @@ The project includes a Spring Boot API, relational link storage, redirect handli
 ## Risks and trade-offs
 
 - H2 is not durable across process restarts; use the PostgreSQL profile for persistent data.
-- Link statistics require HTTP Basic Auth; create and redirect endpoints remain public as requested.
+- All API routes are available without application authentication.
 - The prototype has no rate limiting or abuse reporting.
 - The default short code uses a random six-character alphabet and collisions are bounded by retries.
 

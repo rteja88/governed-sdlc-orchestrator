@@ -42,23 +42,28 @@ class OrchestratorScenariosTest {
         WorkspaceGovernanceManager gov = new WorkspaceGovernanceManager();
         return new GovernedDagService(adapter, new DeterministicWorkspaceAnalyzer(), gov,
                 mock(RunRecordRepository.class), new ProjectArtifactPackager(),
-                workspaceRoot, "target/test-generated", "target/test-artifacts",
+                workspaceRoot, "target/test-artifacts",
                 "./target/test-snapshots", "./target/test-runs", false);
     }
 
     private static void assertRunnableOutput(RunState run) throws IOException {
         Path project = Path.of(run.generatedProjectSourcePath);
+        assertEquals(Path.of(run.contract.repoPath()).toAbsolutePath().normalize(), project);
         assertTrue(Files.isRegularFile(project.resolve("pom.xml")));
         assertTrue(Files.isRegularFile(project.resolve(".env.example")));
         assertTrue(Files.isRegularFile(project.resolve("README.md")));
         assertTrue(Files.isRegularFile(project.resolve("src/test/java/com/example/shortener/LinkApiIntegrationTest.java")));
-        assertTrue(Files.isRegularFile(project.resolve("src/main/java/com/example/shortener/security/SecurityConfiguration.java")));
+        assertFalse(Files.exists(project.resolve("src/main/java/com/example/shortener/security/SecurityConfiguration.java")));
+        assertFalse(Files.readString(project.resolve("pom.xml")).contains("spring-boot-starter-security"));
         assertTrue(Files.isRegularFile(Path.of(run.projectArchivePath)));
         assertTrue(Files.isRegularFile(Path.of(run.generatedProjectPath, "RUN_REPORT.json")));
         assertTrue(run.finalSummary.containsKey("validationResults"));
         try (ZipFile archive = new ZipFile(run.projectArchivePath)) {
-            assertNotNull(archive.getEntry("project/pom.xml"));
+            assertNotNull(archive.getEntry("pom.xml"));
             assertNotNull(archive.getEntry("RUN_REPORT.json"));
+            assertNotNull(archive.getEntry(".env.example"));
+            assertNull(archive.getEntry(".env"));
+            assertNull(archive.getEntry("id_rsa"));
         }
     }
 
@@ -98,9 +103,9 @@ class OrchestratorScenariosTest {
         RunState completed = dag.approveAndResume(run.runId, "RELEASE_READINESS", Map.of(), "scenario-approver");
         assertEquals(RunStatus.COMPLETED, completed.status);
         assertRunnableOutput(completed);
-        assertTrue(Files.isRegularFile(Path.of(completed.generatedProjectPath, "source-baseline", "pom.xml")));
-        assertFalse(Files.exists(Path.of(completed.generatedProjectPath, "source-baseline", ".env")));
-        assertFalse(Files.exists(Path.of(completed.generatedProjectPath, "source-baseline", "id_rsa")));
+        assertEquals(workspace.toAbsolutePath().normalize().toString(), completed.generatedProjectPath);
+        assertTrue(Files.isRegularFile(workspace.resolve("pom.xml")));
+        assertFalse(Files.exists(Path.of(completed.generatedProjectPath, "source-baseline")));
         assertTrue(Files.isRegularFile(workspace.resolve("pom.xml")));
     }
 
@@ -121,7 +126,7 @@ class OrchestratorScenariosTest {
     }
 
     @Test
-    void parsesReadymadePdfAndCreatesAnIsolatedBrownfieldProject() throws Exception {
+    void parsesReadymadePdfAndWritesBrownfieldOutputToRepoPath() throws Exception {
         TemplateContractParser parser = new TemplateContractParser();
         Path pdfPath = Path.of("sample-templates/02-brownfield-ttl-fix.pdf");
         try (FileInputStream fis = new FileInputStream(pdfPath.toFile())) {
@@ -136,10 +141,10 @@ class OrchestratorScenariosTest {
             RunState completed = dag.approveAndResume(paused.runId, "RELEASE_READINESS", Map.of(), "scenario-approver");
             assertEquals(RunStatus.COMPLETED, completed.status);
             assertRunnableOutput(completed);
-            assertTrue(Files.isRegularFile(Path.of(completed.generatedProjectPath, "source-baseline", "pom.xml")));
+            assertEquals(Path.of(contract.repoPath()).toAbsolutePath().normalize().toString(), completed.generatedProjectPath);
+            assertTrue(Files.isRegularFile(Path.of(completed.generatedProjectPath, "BROWNFIELD_IMPACT.json")));
+            assertFalse(Files.exists(Path.of(completed.generatedProjectPath, "source-baseline")));
             assertEquals(originalSourceContent, Files.readString(originalSource));
-            assertEquals(originalSourceContent, Files.readString(Path.of(completed.generatedProjectPath,
-                    "source-baseline", "src/main/java/com/example/shortener/service/UrlShortenerService.java")));
         }
     }
 

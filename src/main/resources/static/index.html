@@ -4,154 +4,25 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f4f5f1">
-    <title>Link Desk | URL Shortener</title>
+    <title>Governed SDLC Agent</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
 </head>
 <body>
 <header class="topbar">
-    <a class="brand" href="/" aria-label="Link Desk home">
-        <span class="brand-mark" aria-hidden="true">L</span>
-        <span>LINK DESK</span>
+    <a class="brand" href="/" aria-label="Governed SDLC home">
+        <span class="brand-mark" aria-hidden="true">G</span>
+        <span>GOVERNED SDLC</span>
     </a>
-    <nav class="mode-switch" role="tablist" aria-label="Application mode">
-        <button class="mode-tab is-active" id="links-mode" type="button" role="tab"
-                aria-controls="links-view" aria-selected="true">Link Desk</button>
-        <button class="mode-tab" id="agent-mode" type="button" role="tab"
-                aria-controls="agent-view" aria-selected="false">Agent mode</button>
-    </nav>
-    <details class="auth-menu">
-        <summary id="auth-status">Sign in</summary>
-        <form id="auth-form" class="auth-form">
-            <label for="auth-username">Username</label>
-            <input id="auth-username" name="username" type="text" autocomplete="username" required>
-            <label for="auth-password">Password</label>
-            <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
-            <button class="button button-primary" type="submit">Sign in</button>
-            <button class="text-button" id="sign-out-button" type="button" hidden>Sign out</button>
-            <p class="field-hint">Credentials stay in memory until you sign out or close this page.</p>
-        </form>
-    </details>
-    <span class="service-status"><span class="status-dot" aria-hidden="true"></span>Service ready</span>
+    <span class="service-status"><span class="status-dot" aria-hidden="true"></span>Agent ready</span>
 </header>
 
 <main class="page-shell">
-    <div id="links-view" class="mode-panel" role="tabpanel" aria-labelledby="links-mode">
-    <section class="intro" aria-labelledby="page-title">
-        <p class="eyebrow">YOUR LINKS, MADE SIMPLE</p>
-        <h1 id="page-title">Long link.<br><span>Short story.</span></h1>
-        <p class="intro-copy">Create a clean link, share it anywhere, and keep an eye on every click.</p>
-    </section>
-
-    <section class="workspace" aria-label="URL shortener">
-        <section class="card create-card" aria-labelledby="create-title">
-            <div class="section-heading">
-                <div>
-                    <p class="eyebrow">START HERE</p>
-                    <h2 id="create-title">Shorten a link</h2>
-                </div>
-                <span class="step-number" aria-hidden="true">01</span>
-            </div>
-
-            <form id="shorten-form">
-                <label for="long-url">Destination URL</label>
-                <input id="long-url" name="longUrl" type="url" placeholder="https://example.com/a/very/long/link"
-                       autocomplete="url" required>
-
-                <div class="form-row">
-                    <div>
-                        <label for="custom-alias">Custom alias <span class="optional">(optional)</span></label>
-                        <input id="custom-alias" name="customAlias" type="text" minlength="3" maxlength="32"
-                               pattern="[A-Za-z0-9_-]*" placeholder="my-link" autocomplete="off">
-                        <p class="field-hint">3-32 letters, numbers, hyphens, or underscores.</p>
-                    </div>
-                    <div>
-                        <label for="ttl-hours">Expires after <span class="optional">(optional)</span></label>
-                        <div class="input-suffix">
-                            <input id="ttl-hours" name="ttlHours" type="number" min="0.01" step="any"
-                                   placeholder="Never">
-                            <span>hours</span>
-                        </div>
-                        <p class="field-hint">Leave blank for no expiry.</p>
-                    </div>
-                </div>
-
-                <button class="button button-primary" id="create-button" type="submit">
-                    <span>Create short link</span><span aria-hidden="true">&rarr;</span>
-                </button>
-            </form>
-
-            <p class="message" id="create-message" role="status" aria-live="polite" hidden></p>
-
-            <section class="result-card" id="link-result" aria-live="polite" hidden>
-                <div class="result-topline">
-                    <span class="result-label">YOUR SHORT LINK</span>
-                    <span class="result-code" id="result-code"></span>
-                </div>
-                <a class="short-url" id="short-url" href="#" target="_blank" rel="noopener noreferrer"></a>
-                <div class="result-actions">
-                    <button class="button button-secondary" id="copy-button" type="button">Copy link</button>
-                    <a class="button button-open" id="open-link" href="#" target="_blank" rel="noopener noreferrer">
-                        Open link <span aria-hidden="true">&nearr;</span>
-                    </a>
-                </div>
-                <div class="stats-strip" id="created-stats" hidden>
-                    <span><strong id="click-count">0</strong> clicks</span>
-                    <span id="expiry-summary"></span>
-                    <button class="text-button" id="refresh-created-stats" type="button">Refresh stats</button>
-                </div>
-            </section>
-        </section>
-
-        <section class="card stats-card" aria-labelledby="stats-title">
-            <div class="section-heading">
-                <div>
-                    <p class="eyebrow">LINK ACTIVITY</p>
-                    <h2 id="stats-title">Check your stats</h2>
-                </div>
-                <span class="step-number" aria-hidden="true">02</span>
-            </div>
-            <p class="card-copy">Already have a short code? Enter it to see its click count and expiry.</p>
-
-            <form id="stats-form">
-                <label for="stats-code">Short code</label>
-                <div class="lookup-row">
-                    <input id="stats-code" name="code" type="text" placeholder="e.g. my-link" required>
-                    <button class="button button-secondary" id="stats-button" type="submit">Look up</button>
-                </div>
-            </form>
-            <p class="message" id="stats-message" role="status" aria-live="polite" hidden></p>
-
-            <div class="stats-result" id="stats-result" hidden>
-                <div class="stats-result-heading">
-                    <span class="result-label">LINK PERFORMANCE</span>
-                    <span class="result-code" id="stats-result-code"></span>
-                </div>
-                <div class="click-total">
-                    <strong id="stats-click-count">0</strong>
-                    <span>total clicks</span>
-                </div>
-                <dl class="details-list">
-                    <div><dt>Destination</dt><dd id="stats-destination"></dd></div>
-                    <div><dt>Created</dt><dd id="stats-created"></dd></div>
-                    <div><dt>Expires</dt><dd id="stats-expires"></dd></div>
-                    <div><dt>Last click</dt><dd id="stats-last-click"></dd></div>
-                </dl>
-                <a class="text-link" id="stats-short-url" href="#" target="_blank" rel="noopener noreferrer">
-                    Open short link <span aria-hidden="true">&nearr;</span>
-                </a>
-            </div>
-        </section>
-    </section>
-
-    <p class="privacy-note"><span aria-hidden="true">i</span> Links are stored in memory and are cleared when the app restarts.</p>
-    </div>
-
-    <section id="agent-view" class="mode-panel" role="tabpanel" aria-labelledby="agent-mode" hidden>
+    <section id="agent-view">
         <section class="intro" aria-labelledby="agent-title">
             <p class="eyebrow">GOVERNED SDLC</p>
-            <h1 id="agent-title">Agent mode.<br><span>From spec to release.</span></h1>
-            <p class="intro-copy">Chat with the deterministic agent to review requirements, run the governed workflow, and create or inspect short links.</p>
+            <h1 id="agent-title">From spec<br><span>to release.</span></h1>
+            <p class="intro-copy">Review requirements, resolve ambiguities, and run a governed engineering workflow with traceable results.</p>
         </section>
 
         <div class="agent-workspace">
@@ -164,11 +35,11 @@
                     <span class="step-number" aria-hidden="true">01</span>
                 </div>
 
-                <p class="card-copy">Ask to shorten a URL, check link stats, or attach a DOCX/PDF/TXT requirement template for review before it runs.</p>
+                <p class="card-copy">Ask the agent to create a short link, inspect its usage, or attach a DOCX/PDF/TXT requirement template for review before it runs.</p>
                 <section class="chat-transcript" id="chat-transcript" aria-label="Conversation" aria-live="polite"></section>
                 <form id="agent-chat-form" class="agent-chat-form">
                     <label for="chat-message">Message the agent</label>
-                    <textarea id="chat-message" placeholder='Try "shorten https://example.com" or ask a question...' rows="3"></textarea>
+                    <textarea id="chat-message" placeholder='Try "shorten https://example.com" or attach a requirement...' rows="3"></textarea>
                     <div class="chat-controls">
                         <label class="button button-secondary file-picker" for="template-file">Attach requirement</label>
                         <input id="template-file" name="file" type="file"
@@ -258,8 +129,8 @@
 </main>
 
 <footer class="footer">
-    <span>LINK DESK</span>
-    <span>Simple links. Useful insights.</span>
+    <span>GOVERNED SDLC</span>
+    <span>Requirements, decisions, and validation in one agent workflow.</span>
 </footer>
 </body>
 </html>

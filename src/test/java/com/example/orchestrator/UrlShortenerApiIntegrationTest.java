@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -41,13 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.flyway.enabled=false",
-        "ORCHESTRATOR_VIEWER_USERNAME=test-viewer",
-        "ORCHESTRATOR_VIEWER_PASSWORD=test-viewer-password",
-        "ORCHESTRATOR_OPERATOR_USERNAME=test-operator",
-        "ORCHESTRATOR_OPERATOR_PASSWORD=test-operator-password",
-        "ORCHESTRATOR_APPROVER_USERNAME=test-approver",
-        "ORCHESTRATOR_APPROVER_PASSWORD=test-approver-password"
+        "spring.flyway.enabled=false"
 })
 @AutoConfigureMockMvc
 class UrlShortenerApiIntegrationTest {
@@ -68,7 +61,7 @@ class UrlShortenerApiIntegrationTest {
     private WorkspaceGovernanceManager workspaceManager;
 
     @Test
-    void servesTheShortenerUiAtTheHomePage() throws Exception {
+    void servesAnAgentOnlyHomePage() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("forward:index.html"));
@@ -76,9 +69,11 @@ class UrlShortenerApiIntegrationTest {
         mockMvc.perform(get("/index.html"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
-                .andExpect(content().string(containsString("Long link.")))
+                .andExpect(content().string(containsString("From spec")))
                 .andExpect(content().string(containsString("Agent conversation")))
-                .andExpect(content().string(containsString("Sign in")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Link Desk"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Sign in"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("links-view"))))
                 .andExpect(content().string(containsString("dag-graph")))
                 .andExpect(content().string(containsString("run-validations")))
                 .andExpect(content().string(containsString("download-project-button")));
@@ -102,8 +97,7 @@ class UrlShortenerApiIntegrationTest {
                 template.getBytes(StandardCharsets.UTF_8)
         );
 
-        mockMvc.perform(multipart("/api/v1/orchestrator/runs/from-template").file(file)
-                        .with(httpBasic("test-operator", "test-operator-password")))
+        mockMvc.perform(multipart("/api/v1/orchestrator/runs/from-template").file(file))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.runId").value(startsWith("RUN-")))
                 .andExpect(jsonPath("$.contract.scenario").value("AMBIGUOUS"))
@@ -122,8 +116,7 @@ class UrlShortenerApiIntegrationTest {
                 "TARGET_SERVICE: preview-test\n".getBytes(StandardCharsets.UTF_8)
         );
 
-        mockMvc.perform(multipart("/api/v1/orchestrator/runs/validate-template").file(file)
-                        .with(httpBasic("test-operator", "test-operator-password")))
+        mockMvc.perform(multipart("/api/v1/orchestrator/runs/validate-template").file(file))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.contract.runId").doesNotExist())
@@ -140,8 +133,7 @@ class UrlShortenerApiIntegrationTest {
                 "SCENARIO: GREENFIELD".getBytes(StandardCharsets.UTF_8)
         );
 
-        mockMvc.perform(multipart("/api/v1/orchestrator/runs/validate-template").file(file)
-                        .with(httpBasic("test-operator", "test-operator-password")))
+        mockMvc.perform(multipart("/api/v1/orchestrator/runs/validate-template").file(file))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("DOCX, PDF, or TXT")));
     }
@@ -149,7 +141,6 @@ class UrlShortenerApiIntegrationTest {
     @Test
     void generatesAuditRunIdWhenContractOmitsIt() throws Exception {
         mockMvc.perform(post("/api/v1/orchestrator/runs/from-contract")
-                        .with(httpBasic("test-operator", "test-operator-password"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -186,43 +177,23 @@ class UrlShortenerApiIntegrationTest {
                 .andExpect(status().isFound())
                 .andExpect(header().string("Location", "https://example.com/integration-test"));
 
-        mockMvc.perform(get("/api/v1/links/integration-test/stats")
-                        .with(httpBasic("test-viewer", "test-viewer-password")))
+        mockMvc.perform(get("/api/v1/links/integration-test/stats"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.clickCount").value(1));
     }
 
     @Test
-    void protectsOrchestrationAndStatsButLeavesPublicLinkCreationAndRedirects() throws Exception {
-        mockMvc.perform(post("/api/v1/orchestrator/runs/from-contract")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isUnauthorized());
-
-        mockMvc.perform(post("/api/v1/orchestrator/runs/from-contract")
-                        .with(httpBasic("test-viewer", "test-viewer-password"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(get("/api/v1/links/not-created/stats"))
-                .andExpect(status().isUnauthorized());
-
+    void servesOrchestrationAndAnalyticsWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/s/not-created"))
                 .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void restrictsApprovalToApproversAndRecordsTheAuthenticatedActor() throws Exception {
         String response = mockMvc.perform(post("/api/v1/orchestrator/runs/from-contract")
-                        .with(httpBasic("test-operator", "test-operator-password"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "scenario": "GREENFIELD",
                                   "targetService": "approval-test",
                                   "repoPath": "./target/agent-mode-test-workspace/approval-test",
-                                  "requirementSummary": "Test authenticated approvals.",
+                                  "requirementSummary": "Test unauthenticated approvals.",
                                   "maxRetries": 0,
                                   "allowProvisionalDefaults": false,
                                   "requireHumanApprovalBefore": ["RELEASE_READINESS"]
@@ -235,26 +206,12 @@ class UrlShortenerApiIntegrationTest {
         String runId = new ObjectMapper().readTree(response).get("runId").asText();
 
         mockMvc.perform(post("/api/v1/orchestrator/runs/{runId}/hitl/approve", runId)
-                        .with(httpBasic("test-viewer", "test-viewer-password"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"checkpoint\":\"RELEASE_READINESS\"}"))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(post("/api/v1/orchestrator/runs/{runId}/hitl/approve", runId)
-                        .with(httpBasic("test-approver", "test-approver-password"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"checkpoint\":\"BREAKING_CHANGE_OR_SCHEMA\"}"))
-                .andExpect(status().isBadRequest());
-
-        mockMvc.perform(post("/api/v1/orchestrator/runs/{runId}/hitl/approve", runId)
-                        .with(httpBasic("test-approver", "test-approver-password"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"checkpoint\":\"RELEASE_READINESS\"}"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"actor\":\"test-approver\"")));
+                .andExpect(content().string(containsString("\"actor\":\"human\"")));
 
-        var archive = mockMvc.perform(get("/api/v1/orchestrator/runs/{runId}/project", runId)
-                        .with(httpBasic("test-viewer", "test-viewer-password")))
+        var archive = mockMvc.perform(get("/api/v1/orchestrator/runs/{runId}/project", runId))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/zip"))
                 .andExpect(header().string("Content-Disposition", containsString(runId + ".zip")))
@@ -264,9 +221,6 @@ class UrlShortenerApiIntegrationTest {
         assertTrue(archive.length > 0);
 
         mockMvc.perform(get("/api/v1/orchestrator/reliability-metrics"))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/orchestrator/reliability-metrics")
-                        .with(httpBasic("test-viewer", "test-viewer-password")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalRuns").isNumber())
                 .andExpect(jsonPath("$.successfulRuns").isNumber())
@@ -276,7 +230,6 @@ class UrlShortenerApiIntegrationTest {
     @Test
     void reloadsPersistedRunWhenTheServiceCacheIsEmpty() throws Exception {
         String response = mockMvc.perform(post("/api/v1/orchestrator/runs/from-contract")
-                        .with(httpBasic("test-operator", "test-operator-password"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -303,7 +256,6 @@ class UrlShortenerApiIntegrationTest {
                 runRecordRepository,
                 new ProjectArtifactPackager(),
                 ".",
-                "./workspace/generated",
                 "./workspace/artifacts",
                 "./target/restarted-service-snapshots",
                 "./target/restarted-service-runs",

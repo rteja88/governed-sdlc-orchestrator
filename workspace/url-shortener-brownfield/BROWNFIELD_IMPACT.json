@@ -1,0 +1,24 @@
+{
+  "requirementSummary" : "Add TTL expiration support to short links and fix boundary bug where expir",
+  "scenario" : "BROWNFIELD",
+  "targetService" : "url-shortener",
+  "impactAssessment" : "Inventory evidence only; affected components are not inferred.",
+  "workspaceInventory" : {
+    "workspaceRoot" : "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield",
+    "exists" : true,
+    "projectDetected" : true,
+    "workspaceState" : "PROJECT_FOUND",
+    "scannedFileCount" : 23,
+    "truncated" : false,
+    "ignoredDirectoryNames" : [ ".git", ".idea", ".vscode", "build", "dist", "node_modules", "target" ],
+    "buildFiles" : [ "pom.xml" ],
+    "modules" : [ "." ],
+    "sourceFiles" : [ "src/main/java/com/example/shortener/UrlShortenerApplication.java", "src/main/java/com/example/shortener/api/LinkController.java", "src/main/java/com/example/shortener/model/CreateLinkRequest.java", "src/main/java/com/example/shortener/model/LinkEntity.java", "src/main/java/com/example/shortener/model/LinkResponse.java", "src/main/java/com/example/shortener/repository/LinkRepository.java", "src/main/java/com/example/shortener/service/LinkService.java", "src/main/java/com/example/shortener/service/UrlShortenerService.java", "src/test/java/com/example/shortener/LinkApiIntegrationTest.java", "src/test/java/com/example/shortener/UrlShortenerGeneratedTest.java" ],
+    "testFiles" : [ "src/test/java/com/example/shortener/LinkApiIntegrationTest.java", "src/test/java/com/example/shortener/UrlShortenerGeneratedTest.java" ],
+    "languageFileCounts" : {
+      "java" : 10
+    },
+    "apiDeclarations" : [ "src/main/java/com/example/shortener/api/LinkController.java: @GetMapping /api/v1/links/{code}/stats", "src/main/java/com/example/shortener/api/LinkController.java: @GetMapping /s/{code}", "src/main/java/com/example/shortener/api/LinkController.java: @PostMapping /api/v1/links" ]
+  },
+  "analysisMode" : "deterministic_workspace_inventory"
+}
