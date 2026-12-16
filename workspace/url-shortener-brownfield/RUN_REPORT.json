@@ -1,0 +1,237 @@
+{
+  "runId" : "RUN-ca8b62c2",
+  "status" : "COMPLETED",
+  "scenario" : "BROWNFIELD",
+  "normalizedSpec" : {
+    "service" : "url-shortener",
+    "targetStack" : "Java 21 / Spring Boot 3.4.3",
+    "apis" : [ "POST /api/v1/links", "GET /s/{code}", "GET /api/v1/links/{code}/stats", "GET /actuator/health" ],
+    "ttlExpiration" : true,
+    "allowedSchemes" : [ "http", "https" ],
+    "analytics" : [ "clickCount", "lastAccessedAt" ],
+    "persistence" : "H2 demo profile and PostgreSQL profile"
+  },
+  "assumptions" : [ ],
+  "clarifications" : { },
+  "codebaseImpact" : {
+    "requirementSummary" : "Add TTL expiration support to short links and fix boundary bug where expir",
+    "scenario" : "BROWNFIELD",
+    "targetService" : "url-shortener",
+    "impactAssessment" : "Inventory evidence only; affected components are not inferred.",
+    "workspaceInventory" : {
+      "workspaceRoot" : "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield",
+      "exists" : true,
+      "projectDetected" : true,
+      "workspaceState" : "PROJECT_FOUND",
+      "scannedFileCount" : 23,
+      "truncated" : false,
+      "ignoredDirectoryNames" : [ ".git", ".idea", ".vscode", "build", "dist", "node_modules", "target" ],
+      "buildFiles" : [ "pom.xml" ],
+      "modules" : [ "." ],
+      "sourceFiles" : [ "src/main/java/com/example/shortener/UrlShortenerApplication.java", "src/main/java/com/example/shortener/api/LinkController.java", "src/main/java/com/example/shortener/model/CreateLinkRequest.java", "src/main/java/com/example/shortener/model/LinkEntity.java", "src/main/java/com/example/shortener/model/LinkResponse.java", "src/main/java/com/example/shortener/repository/LinkRepository.java", "src/main/java/com/example/shortener/service/LinkService.java", "src/main/java/com/example/shortener/service/UrlShortenerService.java", "src/test/java/com/example/shortener/LinkApiIntegrationTest.java", "src/test/java/com/example/shortener/UrlShortenerGeneratedTest.java" ],
+      "testFiles" : [ "src/test/java/com/example/shortener/LinkApiIntegrationTest.java", "src/test/java/com/example/shortener/UrlShortenerGeneratedTest.java" ],
+      "languageFileCounts" : {
+        "java" : 10
+      },
+      "apiDeclarations" : [ "src/main/java/com/example/shortener/api/LinkController.java: @GetMapping /api/v1/links/{code}/stats", "src/main/java/com/example/shortener/api/LinkController.java: @GetMapping /s/{code}", "src/main/java/com/example/shortener/api/LinkController.java: @PostMapping /api/v1/links" ]
+    },
+    "analysisMode" : "deterministic_workspace_inventory"
+  },
+  "validationResults" : [ {
+    "check" : "generated_project_static_verify",
+    "details" : "Generated project source structure and expiry boundary passed static checks.",
+    "result" : "PASS",
+    "timestamp" : "2026-12-10T08:27:17.342930400Z"
+  }, {
+    "check" : "security_allowlist",
+    "details" : "Only http and https URL schemes are accepted.",
+    "result" : "PASS",
+    "timestamp" : "2026-12-10T08:27:17.347769200Z"
+  }, {
+    "check" : "public_api_access",
+    "details" : "Application endpoints are available without authentication.",
+    "result" : "PASS",
+    "timestamp" : "2026-12-10T08:27:17.347769200Z"
+  }, {
+    "check" : "generated_integration_test_presence",
+    "details" : "Generated API integration tests are included.",
+    "result" : "PASS",
+    "timestamp" : "2026-12-10T08:27:17.347769200Z"
+  } ],
+  "taskGraph" : [ {
+    "id" : "T1_REQ",
+    "stage" : "requirements",
+    "dependsOn" : [ ],
+    "parallelGroup" : null,
+    "status" : "PASSED",
+    "attempt" : 1,
+    "upstreamHash" : "53739fa2ffb0",
+    "lastMessage" : "Requirements normalized."
+  }, {
+    "id" : "T2_PLAN",
+    "stage" : "planning",
+    "dependsOn" : [ "T1_REQ" ],
+    "parallelGroup" : null,
+    "status" : "PASSED",
+    "attempt" : 1,
+    "upstreamHash" : "44ae73dfd619",
+    "lastMessage" : "Deterministic workspace inventory captured."
+  }, {
+    "id" : "T3_ARCH_IMPL",
+    "stage" : "implementation",
+    "dependsOn" : [ "T2_PLAN" ],
+    "parallelGroup" : null,
+    "status" : "PASSED",
+    "attempt" : 1,
+    "upstreamHash" : "d0a93c1c6741",
+    "lastMessage" : "Generated a complete Spring Boot 3.4.3 application with API, relational persistence, integration tests, and run documentation."
+  }, {
+    "id" : "T4_TESTS",
+    "stage" : "tests",
+    "dependsOn" : [ "T3_ARCH_IMPL" ],
+    "parallelGroup" : "verify",
+    "status" : "PASSED",
+    "attempt" : 1,
+    "upstreamHash" : "d0a93c1c6741",
+    "lastMessage" : "Generated project static verification passed."
+  }, {
+    "id" : "T5_DOCS_RISK",
+    "stage" : "docs_risk",
+    "dependsOn" : [ "T3_ARCH_IMPL" ],
+    "parallelGroup" : "verify",
+    "status" : "PASSED",
+    "attempt" : 1,
+    "upstreamHash" : "d0a93c1c6741",
+    "lastMessage" : "Documentation, risk, and safety checks passed."
+  }, {
+    "id" : "T6_RELEASE",
+    "stage" : "release",
+    "dependsOn" : [ "T4_TESTS", "T5_DOCS_RISK" ],
+    "parallelGroup" : null,
+    "status" : "PASSED",
+    "attempt" : 1,
+    "upstreamHash" : "d0a93c1c6741",
+    "lastMessage" : "Release readiness gate passed."
+  } ],
+  "gateLedger" : [ {
+    "timestamp" : 1796891237.238230400,
+    "taskId" : "T1_REQ",
+    "gateName" : "EXIT_T1_REQ",
+    "gateType" : "EXIT",
+    "verdict" : "PASSED",
+    "actor" : "SYSTEM",
+    "reason" : "Requirements normalized."
+  }, {
+    "timestamp" : 1796891237.245230200,
+    "taskId" : "T2_PLAN",
+    "gateName" : "EXIT_T2_PLAN",
+    "gateType" : "EXIT",
+    "verdict" : "PASSED",
+    "actor" : "SYSTEM",
+    "reason" : "Deterministic workspace inventory captured."
+  }, {
+    "timestamp" : 1796891237.341809100,
+    "taskId" : "T3_ARCH_IMPL",
+    "gateName" : "EXIT_T3_ARCH_IMPL",
+    "gateType" : "EXIT",
+    "verdict" : "PASSED",
+    "actor" : "SYSTEM",
+    "reason" : "Generated a complete Spring Boot 3.4.3 application with API, relational persistence, integration tests, and run documentation."
+  }, {
+    "timestamp" : 1796891237.347769200,
+    "taskId" : "T4_TESTS",
+    "gateName" : "EXIT_T4_TESTS",
+    "gateType" : "EXIT",
+    "verdict" : "PASSED",
+    "actor" : "SYSTEM",
+    "reason" : "Generated project static verification passed."
+  }, {
+    "timestamp" : 1796891237.347769200,
+    "taskId" : "T5_DOCS_RISK",
+    "gateName" : "EXIT_T5_DOCS_RISK",
+    "gateType" : "EXIT",
+    "verdict" : "PASSED",
+    "actor" : "SYSTEM",
+    "reason" : "Documentation, risk, and safety checks passed."
+  }, {
+    "timestamp" : 1796891237.347769200,
+    "taskId" : "T6_RELEASE",
+    "gateName" : "RELEASE_READINESS",
+    "gateType" : "HITL",
+    "verdict" : "HELD_HITL",
+    "actor" : "POLICY_ENGINE",
+    "reason" : "Paused at HITL checkpoint: RELEASE_READINESS"
+  }, {
+    "timestamp" : 1796891237.350250600,
+    "taskId" : "T6_RELEASE",
+    "gateName" : "RELEASE_READINESS",
+    "gateType" : "HITL",
+    "verdict" : "APPROVED",
+    "actor" : "scenario-approver",
+    "reason" : "Approved via control-plane API."
+  }, {
+    "timestamp" : 1796891237.351507900,
+    "taskId" : "T6_RELEASE",
+    "gateName" : "EXIT_T6_RELEASE",
+    "gateType" : "EXIT",
+    "verdict" : "PASSED",
+    "actor" : "SYSTEM",
+    "reason" : "Release readiness gate passed."
+  } ],
+  "decisionLineage" : [ {
+    "outcome" : "PASSED",
+    "attempt" : 1,
+    "taskId" : "T1_REQ",
+    "detail" : "Requirements normalized.",
+    "timestamp" : "2026-12-10T08:27:17.238230400Z"
+  }, {
+    "outcome" : "PASSED",
+    "attempt" : 1,
+    "taskId" : "T2_PLAN",
+    "detail" : "Deterministic workspace inventory captured.",
+    "timestamp" : "2026-12-10T08:27:17.245230200Z"
+  }, {
+    "outcome" : "PASSED",
+    "attempt" : 1,
+    "taskId" : "T3_ARCH_IMPL",
+    "detail" : "Generated a complete Spring Boot 3.4.3 application with API, relational persistence, integration tests, and run documentation.",
+    "timestamp" : "2026-12-10T08:27:17.341809100Z"
+  }, {
+    "outcome" : "PASSED",
+    "attempt" : 1,
+    "taskId" : "T4_TESTS",
+    "detail" : "Generated project static verification passed.",
+    "timestamp" : "2026-12-10T08:27:17.347769200Z"
+  }, {
+    "outcome" : "PASSED",
+    "attempt" : 1,
+    "taskId" : "T5_DOCS_RISK",
+    "detail" : "Documentation, risk, and safety checks passed.",
+    "timestamp" : "2026-12-10T08:27:17.347769200Z"
+  }, {
+    "clarifications" : { },
+    "timestamp" : "2026-12-10T08:27:17.350250600Z",
+    "checkpoint" : "RELEASE_READINESS",
+    "event" : "HUMAN_APPROVAL",
+    "actor" : "scenario-approver"
+  }, {
+    "outcome" : "PASSED",
+    "attempt" : 1,
+    "taskId" : "T6_RELEASE",
+    "detail" : "Release readiness gate passed.",
+    "timestamp" : "2026-12-10T08:27:17.351507900Z"
+  } ],
+  "artifacts" : [ "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\pom.xml", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\Dockerfile", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\docker-compose.yml", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\.gitignore", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\.env.example", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\README.md", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\ENGINEERING_REPORT.md", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\UrlShortenerApplication.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\api\\LinkController.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\model\\CreateLinkRequest.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\model\\LinkEntity.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\model\\LinkResponse.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\repository\\LinkRepository.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\java\\com\\example\\shortener\\service\\LinkService.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\resources\\application.yml", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\main\\resources\\application-postgres.yml", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\src\\test\\java\\com\\example\\shortener\\LinkApiIntegrationTest.java", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\BROWNFIELD_IMPACT.json", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\ENGINEERING_REPORT.md", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\RUN_REPORT.json", "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield\\RUN_REPORT.md", "F:\\assessment\\governed-sdlc-orchestrator\\target\\test-artifacts\\RUN-ca8b62c2.zip" ],
+  "generatedProjectPath" : "F:\\assessment\\governed-sdlc-orchestrator\\workspace\\url-shortener-brownfield",
+  "projectArchivePath" : "F:\\assessment\\governed-sdlc-orchestrator\\target\\test-artifacts\\RUN-ca8b62c2.zip",
+  "projectDownloadEndpoint" : "/api/v1/orchestrator/runs/RUN-ca8b62c2/project",
+  "retries" : 0,
+  "rollbacks" : 0,
+  "replanCount" : 0,
+  "mttrSeconds" : null,
+  "latencyMs" : 124,
+  "risks" : [ "Generated code requires human review before deployment.", "The bundled project uses in-memory H2 by default; PostgreSQL is available through the production profile.", "Maven verification runs generated build and test code in the orchestrator process; production should use a constrained ephemeral build worker.", "The prototype has no application authentication; do not expose it to untrusted networks." ],
+  "tradeoffs" : [ "A deterministic template guarantees a complete runnable output when no AI provider is configured.", "Brownfield output is written to the supplied REPO_PATH; rollback snapshots preserve the pre-run state." ],
+  "limitations" : [ "Requirement interpretation and impact mapping are evidence-based but not a substitute for domain-owner review.", "The generated project is a starter service, not a production deployment configuration.", "Release archives omit common local credential and private-key file patterns; this is not a general secret scanner." ],
+  "validationWarnings" : [ ]
+}

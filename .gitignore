@@ -1,7 +1,9 @@
 target/
 .idea/
 *.iml
-.vscode/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
 .DS_Store
 desktop.ini
 *.log
@@ -12,6 +14,10 @@ desktop.ini
 !.env.example
 
 # Generated application data
-workspace/
+workspace/*
+!workspace/url-shortener-brownfield/
+!workspace/url-shortener-brownfield/**
+workspace/url-shortener-brownfield/target/
+artifacts/
 runs/
 .snapshots/

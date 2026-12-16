@@ -1,109 +1,87 @@
-# Governed SDLC Orchestrator (Spring Boot + Spring AI) & URL Shortener
+# Governed SDLC Agent
 
-A GitHub-ready **Java 21 / Spring Boot + Spring AI** repository combining:
-1. **SDLC Governance & Stateful DAG Orchestrator (`/api/v1/orchestrator/...`)**
-   - Ingests readymade `.docx`, `.pdf`, or `.txt` requirement templates (`sample-templates/`) into a validated JSON `RequirementContract`.
-   - Uses **Spring AI (`ChatClient` + `.entity(...)`)** with deterministic offline generation by default; no `OPENAI_API_KEY` is required. Set a key only if you explicitly want live LLM generation. Generated Maven projects are written inside `./workspace/...`.
-   - Executes **`T4_TESTS` (`mvn -B -o test` in the generated workspace)** in parallel with **`T5_DOCS_RISK`**, tracks upstream artifact SHA-256 hashes, triggers dynamic re-plans on upstream changes, performs bounded retries with MTTR calculation, rolls back workspaces via snapshots on exhaustion, and enforces HTTP HITL checkpoints. Maven must be available in the orchestrator's environment, with required dependencies already cached because T4 runs offline; Docker is not used to launch T4.
-2. **Live Spring Boot URL Shortener (`/api/v1/links`, `/s/{code}`, `/api/v1/links/{code}/stats`, `/actuator/health`)**
-   - Includes a browser UI to create short links, open them, and inspect click statistics.
-   - Directly callable in the running container and mirrored into generated workspaces.
+A Java 21 / Spring Boot and Spring AI prototype that accepts requirement documents and runs a stateful, governed engineering workflow. The home page is agent-only; there is no separate Link Desk UI. The agent can also create short links and inspect their usage through chat.
 
----
+## Run locally
 
-## Run locally with Maven
+The default profile uses a local H2 database and deterministic generation when no `OPENAI_API_KEY` is configured.
 
-With Java 21 and Maven installed, start the application from the project root:
-
-```bash
+```shell
 mvn spring-boot:run
 ```
 
-The app runs in deterministic offline/demo mode by default; neither Docker nor an `OPENAI_API_KEY` is required for local development. Open [http://localhost:8080](http://localhost:8080) to use the URL shortener UI.
+Open [http://localhost:8080](http://localhost:8080). Attach a DOCX, PDF, or TXT requirement, review the parsed contract and warnings, then ask the agent to start. Follow-up prompts answer ambiguity questions and approve or reject human checkpoints. Run IDs remain control-plane identifiers; they do not determine the generated application directory.
+
+## Generated output
+
+The app and scenario artifacts are written directly to the template's `REPO_PATH`, for example:
+
+- `workspace/url-shortener-greenfield`
+- `workspace/url-shortener-brownfield`
+- `workspace/url-shortener-ambiguous`
+
+Each output includes the runnable Spring Boot project, `ENGINEERING_REPORT.md`, `RUN_REPORT.md`, `RUN_REPORT.json`, and validation evidence. Brownfield runs also include `BROWNFIELD_IMPACT.json`. The downloadable archive remains available at `workspace/artifacts/<RUN_ID>.zip`; the ID is used to retrieve the run, not to choose the project output path. A rollback snapshot is stored separately under `.snapshots/<RUN_ID>`.
+
+Brownfield generation writes into the supplied `REPO_PATH` after capturing its snapshot. Review the intended destination before starting. The prototype does not deploy to production.
+
+## Governed workflow
+
+The workflow records its task DAG, gate ledger, decision lineage, validation results, assumptions, clarifications, risks, trade-offs, and limitations:
+
+1. `T1_REQ` normalizes requirements and pauses for clarification when ambiguity is unresolved.
+2. `T2_PLAN` captures deterministic workspace inventory; this is evidence, not inferred semantic impact analysis.
+3. `T3_ARCH_IMPL` writes the runnable app into `REPO_PATH`; brownfield modifications can be rolled back from the run snapshot.
+4. `T4_TESTS` verifies the generated project, in parallel with `T5_DOCS_RISK`.
+5. `T6_RELEASE` applies the configured human release checkpoint.
+
+The generated project includes its own Maven verification and scenario engineering report. Bounded retries, replanning, rollback, and safe-stop state are recorded in the run report. Aggregate reliability metrics are available at `/api/v1/orchestrator/reliability-metrics`.
+
+## Scenarios and sample templates
+
+Use the included requirement files in `sample-templates/`:
+
+- `01-greenfield-url-shortener.docx` — build the URL shortener in its `REPO_PATH`.
+- `02-brownfield-ttl-fix.pdf` — apply the TTL/HTTP 410 work to the existing repository path and retain a separate rollback snapshot.
+- `03-ambiguous-usage-tracking.docx` — pause for clarification before implementing usage tracking.
+
+The ambiguous template intentionally requires human clarification. The UI presents the questions and records answers before continuing. Human approval and rejection remain available as governed checkpoints.
+
+The run API is unauthenticated in this prototype, including approval endpoints. The generic actor label `human` is recorded for approvals because identity is not verified. Do not expose this prototype to an untrusted network.
 
 ## Verify
 
-Run the unit and integration test suite with:
+Run the unit and integration test suite:
 
-```bash
+```shell
 mvn -B verify
 ```
 
-GitHub Actions runs this verification and builds the Docker image for pushes and pull requests targeting `main` or `master`.
+Run the end-to-end smoke test against an already-running instance:
 
----
-
-## Run with Docker Compose
-
-```bash
-docker compose up --build -d
-```
-
-Docker Compose also runs in deterministic offline mode without an API key. Configure `OPENAI_API_KEY` only when intentionally enabling live Spring AI generation.
-
-Open [http://localhost:8080](http://localhost:8080) to use the app.
-
-### Agent mode UI
-
-1. Select **Agent mode** in the top navigation.
-2. Upload a `.docx`, `.pdf`, or `.txt` requirement template. The included files in `sample-templates/` follow the supported contract schema.
-3. Review the run status, workflow tasks, and generated artifacts. Use **Refresh** to retrieve the latest status if the run is still in progress.
-4. At a clarification checkpoint, answer each question and submit the clarifications. At an approval checkpoint, review the run and choose the approval button to resume it.
-
-The UI uses the same `/api/v1/orchestrator/runs/...` endpoints as the API examples below. For plain-text templates, provide recognized `FIELD: value` lines such as `RUN_ID`, `SCENARIO`, `TARGET_SERVICE`, `REPO_PATH`, `REQUIREMENT_SUMMARY`, `POLICY_MAX_RETRIES`, `ALLOW_PROVISIONAL_DEFAULTS`, and `HITL_GATES`.
-
-Run the included end-to-end smoke test script:
-```bash
-chmod +x scripts/smoke-test.sh
+```shell
 ./scripts/smoke-test.sh
 ```
 
-### URL shortener UI
+Generated project verification runs Maven in the orchestrator process and may need network access or a warm dependency cache. Production use should move generated builds to an isolated worker.
 
-At the home page, enter a destination URL and optionally choose a custom alias and expiry in hours. Leave expiry blank for a link that does not expire. After creation, use **Copy link** or **Open link**; the stats panel shows click counts and link details. You can also look up stats by short code.
+## PostgreSQL / Docker Compose
 
-Short links are currently stored in memory and are cleared when the application restarts. Custom aliases must be unique while the app is running.
+For a PostgreSQL-backed deployment, set `POSTGRES_PASSWORD` in `.env`, then run:
 
----
-
-## Test with Readymade `.docx` & `.pdf` Templates
-
-Ready-to-upload templates are included in `sample-templates/`:
-- `sample-templates/01-greenfield-url-shortener.docx` — Greenfield Spring Boot URL Shortener with `RELEASE_READINESS` HITL gate.
-- `sample-templates/02-brownfield-ttl-fix.pdf` — Brownfield TTL expiration bug fix demonstrating bounded retry + dynamic re-plan + real Maven test recovery.
-- `sample-templates/03-ambiguous-usage-tracking.docx` — Underspecified requirement pausing at `PAUSED_FOR_CLARIFICATION` until answered via HTTP HITL.
-
-### 1. Greenfield Run (`.docx` upload + HITL Approval)
-```bash
-curl -F "file=@sample-templates/01-greenfield-url-shortener.docx"   http://localhost:8080/api/v1/orchestrator/runs/from-template
-
-# Approve HITL release checkpoint
-curl -X POST http://localhost:8080/api/v1/orchestrator/runs/RUN-GF-001/hitl/approve   -H "Content-Type: application/json"   -d '{"checkpoint":"RELEASE_READINESS"}'
+```shell
+docker compose up --build -d
 ```
 
-### 2. Brownfield Run (`.pdf` upload + Bounded Retry + Real Maven Test)
-```bash
-curl -F "file=@sample-templates/02-brownfield-ttl-fix.pdf"   http://localhost:8080/api/v1/orchestrator/runs/from-template
+The database has its own credentials; the application APIs do not require authentication. Do not expose the HTTP service publicly without adding an appropriate access-control layer.
 
-curl -X POST http://localhost:8080/api/v1/orchestrator/runs/RUN-BF-002/hitl/approve   -H "Content-Type: application/json"   -d '{"checkpoint":"RELEASE_READINESS"}'
-```
+## Prototype limitations
 
-### 3. Ambiguous Run (`.docx` upload + Clarification Resume)
-```bash
-curl -F "file=@sample-templates/03-ambiguous-usage-tracking.docx"   http://localhost:8080/api/v1/orchestrator/runs/from-template
-
-curl -X POST http://localhost:8080/api/v1/orchestrator/runs/RUN-AMB-003/hitl/approve   -H "Content-Type: application/json"   -d '{
-    "checkpoint":"AMBIGUITY_CLARIFICATION",
-    "clarifications":{
-      "AMB-1":"Aggregate clickCount and lastAccessedAt per short code",
-      "AMB-2":"Create a new short code unless customAlias is supplied"
-    }
-  }'
-
-# Approve release after the run resumes and reaches RELEASE_READINESS
-curl -X POST http://localhost:8080/api/v1/orchestrator/runs/RUN-AMB-003/hitl/approve   -H "Content-Type: application/json"   -d '{"checkpoint":"RELEASE_READINESS"}'
-```
+- Brownfield analysis is a bounded deterministic inventory, not semantic architecture or complete dependency/data-flow analysis.
+- Brownfield changes are written to `REPO_PATH`; snapshots support rollback but are not a substitute for source control.
+- Generated Maven builds run inside the orchestrator process with a timeout. Production use should isolate untrusted build code.
+- The default H2 demo is local and file-backed; PostgreSQL is available for Compose.
+- Requirement interpretation, release readiness, and deployment still need domain-owner and engineering review.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+MIT License; see [LICENSE](LICENSE).

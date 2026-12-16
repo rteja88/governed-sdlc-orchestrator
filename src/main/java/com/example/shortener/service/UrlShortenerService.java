@@ -1,6 +1,10 @@
 package com.example.shortener.service;
 
-import com.example.shortener.model.ShortLinkModels.*;
+import com.example.shortener.model.ShortLinkModels.CreateLinkRequest;
+import com.example.shortener.model.ShortLinkModels.ShortLinkResponse;
+import com.example.shortener.persistence.LinkEntity;
+import com.example.shortener.persistence.LinkEntityRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -9,9 +13,7 @@ import java.net.URI;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class UrlShortenerService {
@@ -21,9 +23,13 @@ public class UrlShortenerService {
     private static final int CODE_LENGTH = 6;
     private static final int MAX_COLLISION_RETRIES = 5;
 
-    private final Map<String, LinkEntity> store = new ConcurrentHashMap<>();
+    private final LinkEntityRepository repository;
     private final SecureRandom random = new SecureRandom();
     private Clock clock = Clock.systemUTC();
+
+    public UrlShortenerService(LinkEntityRepository repository) {
+        this.repository = repository;
+    }
 
     public void setClock(Clock clock) {
         this.clock = clock;
@@ -38,7 +44,9 @@ public class UrlShortenerService {
         if (req.customAlias() != null && !req.customAlias().isBlank()) {
             code = req.customAlias().trim();
             LinkEntity entity = new LinkEntity(code, cleanUrl, now, expiresAt);
-            if (store.putIfAbsent(code, entity) != null) {
+            try {
+                repository.saveAndFlush(entity);
+            } catch (DataIntegrityViolationException ex) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Custom alias already exists: " + code);
             }
             return toResponse(entity, baseUrl);
@@ -47,15 +55,18 @@ public class UrlShortenerService {
         for (int attempt = 0; attempt < MAX_COLLISION_RETRIES; attempt++) {
             code = randomCode();
             LinkEntity entity = new LinkEntity(code, cleanUrl, now, expiresAt);
-            if (store.putIfAbsent(code, entity) == null) {
+            try {
+                repository.saveAndFlush(entity);
                 return toResponse(entity, baseUrl);
+            } catch (DataIntegrityViolationException ex) {
+                continue;
             }
         }
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not allocate unique short code");
     }
 
     public String resolveAndRecordClick(String code) {
-        LinkEntity entity = store.get(code);
+        LinkEntity entity = repository.findById(code).orElse(null);
         if (entity == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short link not found: " + code);
         }
@@ -63,15 +74,14 @@ public class UrlShortenerService {
         if (entity.expiresAt != null && !entity.expiresAt.isAfter(now)) {
             throw new ResponseStatusException(HttpStatus.GONE, "Short link has expired: " + code);
         }
-        synchronized (entity) {
-            entity.clickCount++;
-            entity.lastAccessedAt = now;
+        if (repository.recordClick(code, now) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short link not found: " + code);
         }
         return entity.longUrl;
     }
 
     public ShortLinkResponse getStats(String code, String baseUrl) {
-        LinkEntity entity = store.get(code);
+        LinkEntity entity = repository.findById(code).orElse(null);
         if (entity == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short link not found: " + code);
         }

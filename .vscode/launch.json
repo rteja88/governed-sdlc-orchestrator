@@ -1,0 +1,33 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "OrchestratorApplication",
+      "request": "launch",
+      "mainClass": "com.example.orchestrator.OrchestratorApplication",
+      "projectName": "com.example-governed-sdlc-orchestrator",
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "type": "java",
+      "name": "Orchestrator (H2 demo)",
+      "request": "launch",
+      "mainClass": "com.example.orchestrator.OrchestratorApplication",
+      "projectName": "governed-sdlc-orchestrator",
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "type": "java",
+      "name": "Orchestrator (PostgreSQL)",
+      "request": "launch",
+      "mainClass": "com.example.orchestrator.OrchestratorApplication",
+      "projectName": "governed-sdlc-orchestrator",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "SPRING_PROFILES_ACTIVE": "postgres"
+      },
+      "preLaunchTask": "Start PostgreSQL for Orchestrator"
+    }
+  ]
+}
